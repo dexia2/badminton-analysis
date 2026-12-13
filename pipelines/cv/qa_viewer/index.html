@@ -1,0 +1,2369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Badminton 3D CV — QA Anomaly Review UI</title>
+  <style>
+    :root {
+      --bg-0: #0b1017;
+      --bg-1: #121923;
+      --bg-2: #192331;
+      --bg-3: #223044;
+      --border: #2a394f;
+      --text-0: #eef3f9;
+      --text-1: #a9b8cc;
+      --text-2: #75869d;
+      --accent: #38bdf8;
+      --approve: #22c55e;
+      --approve-bg: rgba(34, 197, 94, 0.14);
+      --reject: #ef4444;
+      --reject-bg: rgba(239, 68, 68, 0.14);
+      --retrack: #f59e0b;
+      --retrack-bg: rgba(245, 158, 11, 0.15);
+      --court-bg: #0f3d2e;
+      --court-line: rgba(238, 243, 249, 0.85);
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      height: 100%;
+      background: var(--bg-0);
+      color: var(--text-0);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.45;
+      overflow: hidden;
+    }
+
+    .app-shell {
+      display: grid;
+      grid-template-rows: 54px 1fr 68px;
+      height: 100vh;
+    }
+
+    /* Header */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 0 16px;
+      background: var(--bg-1);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      white-space: nowrap;
+    }
+
+    .brand-badge {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      background: linear-gradient(135deg, #0ea5e9, #10b981);
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 13px;
+      color: #061018;
+      letter-spacing: -0.5px;
+    }
+
+    .brand h1 {
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: 0.1px;
+    }
+
+    .brand .sub {
+      font-size: 11px;
+      color: var(--text-2);
+      font-family: var(--font-mono);
+    }
+
+    .progress-cluster {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex: 1;
+      max-width: 420px;
+      margin: 0 8px;
+    }
+
+    .progress-track {
+      flex: 1;
+      height: 8px;
+      background: var(--bg-3);
+      border-radius: 999px;
+      overflow: hidden;
+      display: flex;
+    }
+
+    .seg-approve { background: var(--approve); height: 100%; transition: width 0.2s ease; }
+    .seg-reject  { background: var(--reject);  height: 100%; transition: width 0.2s ease; }
+    .seg-retrack { background: var(--retrack); height: 100%; transition: width 0.2s ease; }
+
+    .progress-text {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-1);
+      white-space: nowrap;
+    }
+
+    .toolbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 11px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg-2);
+      color: var(--text-0);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, transform 0.05s;
+      white-space: nowrap;
+    }
+
+    .btn:hover { background: var(--bg-3); border-color: #3d5270; }
+    .btn:active { transform: translateY(1px); }
+
+    .btn-primary {
+      background: #0284c7;
+      border-color: #0ea5e9;
+      color: #ffffff;
+      font-weight: 600;
+    }
+    .btn-primary:hover { background: #0369a1; }
+
+    .btn-ghost {
+      background: transparent;
+      border-color: transparent;
+      color: var(--text-1);
+    }
+    .btn-ghost:hover { background: var(--bg-2); color: var(--text-0); }
+
+    /* Main Workspace */
+    .workspace {
+      display: grid;
+      grid-template-columns: 300px 1fr;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    /* Sidebar */
+    .sidebar {
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-1);
+      border-right: 1px solid var(--border);
+      min-height: 0;
+    }
+
+    .sidebar-header {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .filter-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+      background: var(--bg-0);
+      padding: 3px;
+      border-radius: 6px;
+    }
+
+    .filter-tab {
+      border: none;
+      background: transparent;
+      color: var(--text-2);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 5px 4px;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    .filter-tab.active {
+      background: var(--bg-2);
+      color: var(--text-0);
+    }
+
+    .queue-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--text-2);
+      font-family: var(--font-mono);
+    }
+
+    .queue-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .queue-item {
+      padding: 9px 10px;
+      border-radius: 7px;
+      border: 1px solid transparent;
+      background: var(--bg-2);
+      cursor: pointer;
+      transition: border-color 0.12s, background 0.12s;
+    }
+
+    .queue-item:hover { border-color: #3b4f6b; }
+    .queue-item.active {
+      background: #1c2c40;
+      border-color: var(--accent);
+      box-shadow: inset 3px 0 0 var(--accent);
+    }
+
+    .qi-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 3px;
+    }
+
+    .qi-rank {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--accent);
+    }
+
+    .qi-score {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-1);
+    }
+
+    .qi-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-0);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .qi-sub {
+      font-size: 11px;
+      color: var(--text-2);
+      font-family: var(--font-mono);
+      display: flex;
+      justify-content: space-between;
+      margin-top: 3px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+    }
+    .pill-pending { background: rgba(148, 163, 184, 0.15); color: #94a3b8; }
+    .pill-approve { background: var(--approve-bg); color: var(--approve); }
+    .pill-reject  { background: var(--reject-bg);  color: var(--reject); }
+    .pill-retrack { background: var(--retrack-bg); color: var(--retrack); }
+
+    /* Main Content */
+    .main-stage {
+      overflow-y: auto;
+      padding: 14px 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      min-height: 0;
+    }
+
+    .rally-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 14px;
+      background: var(--bg-1);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+    }
+
+    .rh-left h2 {
+      font-size: 16px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .rh-meta {
+      margin-top: 4px;
+      font-size: 12px;
+      color: var(--text-2);
+      font-family: var(--font-mono);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .tag-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+    }
+
+    .reason-chip {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 5px;
+      background: rgba(239, 68, 68, 0.14);
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      color: #fca5a5;
+    }
+
+    .era-chip {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 5px;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      color: #7dd3fc;
+    }
+
+    /* Anomaly Breakdown Cards */
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .metric-card {
+      background: var(--bg-1);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .metric-card.sev-high { border-color: rgba(239, 68, 68, 0.55); background: linear-gradient(180deg, rgba(239,68,68,0.08), var(--bg-1)); }
+    .metric-card.sev-warn { border-color: rgba(245, 158, 11, 0.5); background: linear-gradient(180deg, rgba(245,158,11,0.07), var(--bg-1)); }
+
+    .mc-label {
+      font-size: 11px;
+      color: var(--text-2);
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      font-weight: 600;
+    }
+
+    .mc-value {
+      font-family: var(--font-mono);
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--text-0);
+    }
+
+    .mc-sub {
+      font-size: 11px;
+      color: var(--text-2);
+      font-family: var(--font-mono);
+    }
+
+    .mc-bar {
+      height: 4px;
+      background: var(--bg-3);
+      border-radius: 99px;
+      overflow: hidden;
+      margin-top: 2px;
+    }
+
+    .mc-bar-fill {
+      height: 100%;
+      border-radius: 99px;
+      transition: width 0.25s ease;
+    }
+
+    /* Visuals Row */
+    .viz-grid {
+      display: grid;
+      grid-template-columns: 1.05fr 1.25fr;
+      gap: 12px;
+    }
+
+    .panel {
+      background: var(--bg-1);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .panel-head {
+      padding: 8px 12px;
+      background: var(--bg-2);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .panel-head .legend {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 11px;
+      font-weight: 400;
+      color: var(--text-1);
+    }
+
+    .dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      margin-right: 4px;
+    }
+
+    .canvas-wrap {
+      position: relative;
+      width: 100%;
+      height: 320px;
+      background: #0c141d;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: crosshair;
+    }
+
+    /* Video Panel (optional) */
+    .video-panel {
+      display: none;
+    }
+    .video-panel.visible {
+      display: flex;
+    }
+    .video-body {
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .video-body video {
+      width: 100%;
+      max-height: 280px;
+      background: #000;
+      border-radius: 6px;
+    }
+    .video-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--text-1);
+    }
+
+    /* Stroke Table */
+    .table-wrap {
+      overflow-x: auto;
+      max-height: 230px;
+      overflow-y: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+      font-family: var(--font-mono);
+    }
+
+    th {
+      position: sticky;
+      top: 0;
+      background: var(--bg-2);
+      color: var(--text-1);
+      text-align: left;
+      padding: 7px 10px;
+      font-weight: 600;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    td {
+      padding: 6px 10px;
+      border-bottom: 1px solid rgba(42, 57, 79, 0.55);
+      white-space: nowrap;
+    }
+
+    tbody tr { cursor: pointer; transition: background 0.1s; }
+    tbody tr:hover { background: rgba(56, 189, 248, 0.08); }
+    tbody tr.stroke-flagged { background: rgba(239, 68, 68, 0.10); }
+    tbody tr.stroke-flagged:hover { background: rgba(239, 68, 68, 0.18); }
+    tbody tr.stroke-selected { outline: 1px solid var(--accent); background: rgba(56, 189, 248, 0.16); }
+
+    .flag-badge {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-size: 10px;
+      background: rgba(239, 68, 68, 0.2);
+      color: #fca5a5;
+      margin-right: 4px;
+    }
+
+    .ok-badge {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-size: 10px;
+      background: rgba(34, 197, 94, 0.16);
+      color: #86efac;
+    }
+
+    /* Bottom Decision Bar */
+    .decision-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 0 16px;
+      background: var(--bg-1);
+      border-top: 1px solid var(--border);
+    }
+
+    .decision-buttons {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .act-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 15px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--bg-2);
+      color: var(--text-0);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.12s;
+    }
+
+    .kbd {
+      display: inline-grid;
+      place-items: center;
+      min-width: 21px;
+      height: 21px;
+      padding: 0 5px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .act-approve:hover, .act-approve.selected {
+      background: var(--approve-bg);
+      border-color: var(--approve);
+      color: #86efac;
+    }
+
+    .act-reject:hover, .act-reject.selected {
+      background: var(--reject-bg);
+      border-color: var(--reject);
+      color: #fca5a5;
+    }
+
+    .act-retrack:hover, .act-retrack.selected {
+      background: var(--retrack-bg);
+      border-color: var(--retrack);
+      color: #fcd34d;
+    }
+
+    .note-box {
+      flex: 1;
+      max-width: 440px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .note-box input {
+      width: 100%;
+      padding: 8px 11px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg-0);
+      color: var(--text-0);
+      font-size: 13px;
+      outline: none;
+    }
+
+    .note-box input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.2);
+    }
+
+    .nav-cluster {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .toggle-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      color: var(--text-1);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    /* Drag & Drop Overlay */
+    .drop-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(11, 16, 23, 0.86);
+      border: 3px dashed var(--accent);
+      display: none;
+      place-items: center;
+      z-index: 999;
+      pointer-events: none;
+    }
+
+    .drop-overlay.active { display: grid; }
+
+    .drop-card {
+      background: var(--bg-1);
+      border: 1px solid var(--accent);
+      border-radius: 12px;
+      padding: 28px 36px;
+      text-align: center;
+    }
+
+    .drop-card h3 { font-size: 18px; margin-bottom: 6px; }
+    .drop-card p { color: var(--text-1); font-size: 13px; }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      top: 66px;
+      right: 18px;
+      background: var(--bg-2);
+      border: 1px solid var(--accent);
+      color: var(--text-0);
+      padding: 9px 14px;
+      border-radius: 7px;
+      font-size: 12px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+      opacity: 0;
+      transform: translateY(-6px);
+      transition: opacity 0.2s, transform 0.2s;
+      pointer-events: none;
+      z-index: 1000;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    @media (max-width: 1100px) {
+      .metrics-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .viz-grid { grid-template-columns: 1fr; }
+      .workspace { grid-template-columns: 240px 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-badge">3D</div>
+        <div>
+          <h1>Badminton CV QA Review</h1>
+          <div class="sub" id="sourceLabel">Built-in Sample Queue (5 rallies)</div>
+        </div>
+      </div>
+
+      <div class="progress-cluster" title="QA Review Progress">
+        <div class="progress-track">
+          <div class="seg-approve" id="segApprove" style="width:0%"></div>
+          <div class="seg-reject" id="segReject" style="width:0%"></div>
+          <div class="seg-retrack" id="segRetrack" style="width:0%"></div>
+        </div>
+        <div class="progress-text" id="progressText">0 / 5 reviewed</div>
+      </div>
+
+      <div class="toolbar-actions">
+        <input type="file" id="queueFileInput" accept=".json" hidden />
+        <input type="file" id="strokesFileInput" accept=".json,.jsonl" hidden />
+        <input type="file" id="videoFileInput" accept="video/mp4,video/webm,video/quicktime" hidden />
+
+        <button class="btn" id="btnLoadQueue" title="Load qa_queue.json from qa_anomaly_flagger.py">Load Queue JSON</button>
+        <button class="btn" id="btnLoadStrokes" title="Load optional ShuttleSet-3D JSON/JSONL">Load ShuttleSet-3D</button>
+        <button class="btn" id="btnLoadVideo" title="Attach local MP4 clip for side-by-side inspection">Load MP4</button>
+        <button class="btn btn-ghost" id="btnResetSample" title="Reload built-in 5-rally sample queue">Sample</button>
+        <button class="btn btn-primary" id="btnExport" title="Export qa_decisions.json for fit_era_posteriors.py">Export qa_decisions.json</button>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <div class="workspace">
+      <!-- Left Queue Sidebar -->
+      <aside class="sidebar">
+        <div class="sidebar-header">
+          <div class="filter-tabs" role="tablist">
+            <button class="filter-tab active" data-filter="all">All (<span id="cntAll">0</span>)</button>
+            <button class="filter-tab" data-filter="pending">Pending (<span id="cntPending">0</span>)</button>
+            <button class="filter-tab" data-filter="decided">Decided (<span id="cntDecided">0</span>)</button>
+          </div>
+          <div class="queue-meta">
+            <span id="metaConfig">top 5.0% · MAD</span>
+            <span id="metaCounts">A:0 R:0 F:0</span>
+          </div>
+        </div>
+        <div class="queue-list" id="queueList"></div>
+      </aside>
+
+      <!-- Right Inspection Stage -->
+      <main class="main-stage" id="mainStage">
+        <!-- Rally Header -->
+        <section class="rally-header">
+          <div class="rh-left">
+            <h2>
+              <span id="rhMatchRally">—</span>
+              <span class="pill pill-pending" id="rhStatusPill">Pending</span>
+            </h2>
+            <div class="rh-meta">
+              <span id="rhRank">Rank —</span>
+              <span id="rhFrames">Frames —</span>
+              <span id="rhSource">Source —</span>
+            </div>
+            <div class="tag-row" id="rhTags"></div>
+          </div>
+          <div style="font-size:11px; color:var(--text-2); font-family:var(--font-mono); text-align:right;">
+            Drop <code style="color:var(--text-1)">qa_queue.json</code>,<br />
+            <code style="color:var(--text-1)">ShuttleSet-3D</code>, or <code style="color:var(--text-1)">.mp4</code> anywhere
+          </div>
+        </section>
+
+        <!-- 5 Anomaly Metric Cards -->
+        <section class="metrics-grid" id="metricsGrid">
+          <div class="metric-card" id="cardComposite">
+            <div class="mc-label">Composite MAD Score</div>
+            <div class="mc-value" id="valComposite">—</div>
+            <div class="mc-sub" id="subComposite">Percentile —</div>
+            <div class="mc-bar"><div class="mc-bar-fill" id="barComposite"></div></div>
+          </div>
+          <div class="metric-card" id="cardResidual">
+            <div class="mc-label">Physics Drag Residual</div>
+            <div class="mc-value" id="valResidual">—</div>
+            <div class="mc-sub" id="subResidual">Hard limit: 0.350 m</div>
+            <div class="mc-bar"><div class="mc-bar-fill" id="barResidual"></div></div>
+          </div>
+          <div class="metric-card" id="cardMissing">
+            <div class="mc-label">Missing-Frame Ratio</div>
+            <div class="mc-value" id="valMissing">—</div>
+            <div class="mc-sub" id="subMissing">Hard limit: 20.0%</div>
+            <div class="mc-bar"><div class="mc-bar-fill" id="barMissing"></div></div>
+          </div>
+          <div class="metric-card" id="cardVelocity">
+            <div class="mc-label">Velocity Jumps</div>
+            <div class="mc-value" id="valVelocity">—</div>
+            <div class="mc-sub" id="subVelocity">&gt;145 m/s jumps</div>
+            <div class="mc-bar"><div class="mc-bar-fill" id="barVelocity"></div></div>
+          </div>
+          <div class="metric-card" id="cardPose">
+            <div class="mc-label">Low Pose Confidence</div>
+            <div class="mc-value" id="valPose">—</div>
+            <div class="mc-sub" id="subPose">Mean conf: —</div>
+            <div class="mc-bar"><div class="mc-bar-fill" id="barPose"></div></div>
+          </div>
+        </section>
+
+        <!-- Dual Canvas Visualization -->
+        <section class="viz-grid">
+          <div class="panel">
+            <div class="panel-head">
+              <span>2D Court Top-Down (X: ±2.59m, Y: ±6.70m)</span>
+              <div class="legend">
+                <span><i class="dot" style="background:#38bdf8"></i>Clean stroke</span>
+                <span><i class="dot" style="background:#ef4444"></i>Flagged stroke</span>
+                <span><i class="dot" style="background:#facc15"></i>Selected</span>
+              </div>
+            </div>
+            <div class="canvas-wrap">
+              <canvas id="courtCanvas"></canvas>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <span>Side-Elevation Trajectory (Y: ±6.70m, Z: 0–7.5m)</span>
+              <div class="legend">
+                <span>Net: 1.55m</span>
+                <span id="strokeHint">Click a stroke to inspect</span>
+              </div>
+            </div>
+            <div class="canvas-wrap">
+              <canvas id="sideCanvas"></canvas>
+            </div>
+          </div>
+        </section>
+
+        <!-- Optional Local MP4 Player -->
+        <section class="panel video-panel" id="videoPanel">
+          <div class="panel-head">
+            <span id="videoTitle">Local Clip</span>
+            <button class="btn btn-ghost" id="btnCloseVideo" style="padding:2px 8px;">Hide</button>
+          </div>
+          <div class="video-body">
+            <video id="videoPlayer" controls preload="metadata"></video>
+            <div class="video-controls">
+              <span>Speed:</span>
+              <button class="btn" data-rate="0.25">0.25x</button>
+              <button class="btn" data-rate="0.5">0.5x</button>
+              <button class="btn" data-rate="1">1.0x</button>
+              <span style="margin-left:8px;">Frame step (30fps):</span>
+              <button class="btn" id="btnStepBack">-1f</button>
+              <button class="btn" id="btnStepFwd">+1f</button>
+              <span id="videoTimeInfo" style="margin-left:auto; font-family:var(--font-mono);">0.00s</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- ShuttleSet-3D Stroke Table -->
+        <section class="panel">
+          <div class="panel-head">
+            <span id="strokeTableTitle">ShuttleSet-3D Strokes</span>
+            <span style="font-size:11px; color:var(--text-2); font-weight:400;">Click row to highlight on court &amp; elevation plots</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Player</th>
+                  <th>Stroke</th>
+                  <th>Frame / Time</th>
+                  <th>Speed (m/s)</th>
+                  <th>Angle (°)</th>
+                  <th>Drag Res (m)</th>
+                  <th>Pose Conf</th>
+                  <th>QA Status &amp; Flags</th>
+                </tr>
+              </thead>
+              <tbody id="strokeTableBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- Bottom Keyboard-First Decision Bar -->
+    <footer class="decision-bar">
+      <div class="decision-buttons">
+        <button class="act-btn act-approve" id="btnApprove"><span class="kbd">A</span> Approve</button>
+        <button class="act-btn act-reject" id="btnReject"><span class="kbd">R</span> Reject</button>
+        <button class="act-btn act-retrack" id="btnRetrack"><span class="kbd">F</span> Flag Re-track</button>
+      </div>
+
+      <div class="note-box">
+        <input type="text" id="noteInput" placeholder="Optional short QA note (press / to focus, Enter to save)..." />
+      </div>
+
+      <div class="nav-cluster">
+        <label class="toggle-label" title="Automatically jump to next rally after pressing A, R, or F">
+          <input type="checkbox" id="chkAutoAdvance" checked />
+          Auto-next
+        </label>
+        <button class="btn" id="btnPrev" title="Previous rally (P or Left Arrow)"><span class="kbd">P</span> Prev</button>
+        <button class="btn" id="btnNext" title="Next rally (N or Right Arrow)">Next <span class="kbd">N</span></button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Drag & Drop Overlay -->
+  <div class="drop-overlay" id="dropOverlay">
+    <div class="drop-card">
+      <h3>Drop File to Load</h3>
+      <p>Supports <code>qa_queue.json</code>, <code>ShuttleSet-3D (.json / .jsonl)</code>, or local <code>.mp4</code> clip</p>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="toast" id="toast"></div>
+
+  <script>
+    (() => {
+      "use strict";
+
+      // =========================================================================
+      // 1. Built-in Sample QA Queue (exact qa_anomaly_flagger.py schema) +
+      //    matching ShuttleSet-3D stroke records (exact shuttleset_3d_schema.json)
+      // =========================================================================
+      const SAMPLE_QUEUE = {
+        schema_version: "1.0.0",
+        generated_at_utc: "2026-12-13T06:30:00+00:00",
+        input_path: "data/cv_rallies/",
+        config: {
+          top_percent: 5.0,
+          default_fps: 30.0,
+          max_valid_speed_mps: 145.0,
+          pose_conf_threshold: 0.50,
+          weights: {
+            physics_drag_residual: 0.35,
+            missing_frame_ratio: 0.25,
+            impossible_velocity_jumps: 0.25,
+            low_pose_confidence: 0.15
+          }
+        },
+        summary: {
+          total_rallies: 100,
+          flagged_rallies: 5,
+          flagged_ratio: 0.05
+        },
+        review_queue: [
+          {
+            rally_id: "19",
+            match_id: "2012_london_olympics_ms_final_ld_lcw",
+            source_file: "data/cv_rallies/2012_london_olympics_ms_final_ld_lcw/set3_rally19.json",
+            frame_count: 248,
+            physics_drag_residual_m: 0.642,
+            missing_frame_ratio: 0.2419,
+            impossible_velocity_jumps: 3,
+            impossible_velocity_jump_ratio: 0.012097,
+            low_pose_confidence_ratio: 0.1452,
+            mean_pose_confidence: 0.714,
+            composite_anomaly_score: 4.8921,
+            rank: 1,
+            percentile: 100.0,
+            flagged: true,
+            flag_reasons: [
+              "high_drag_residual(0.642m)",
+              "high_missing_frames(24.2%)",
+              "velocity_jumps(3)"
+            ]
+          },
+          {
+            rally_id: "24",
+            match_id: "2011_world_championships_ms_final_ld_lcw",
+            source_file: "data/cv_rallies/2011_world_championships_ms_final_ld_lcw/set2_rally24.json",
+            frame_count: 312,
+            physics_drag_residual_m: 0.418,
+            missing_frame_ratio: 0.3462,
+            impossible_velocity_jumps: 2,
+            impossible_velocity_jump_ratio: 0.00641,
+            low_pose_confidence_ratio: 0.1923,
+            mean_pose_confidence: 0.662,
+            composite_anomaly_score: 4.1355,
+            rank: 2,
+            percentile: 99.0,
+            flagged: true,
+            flag_reasons: [
+              "high_drag_residual(0.418m)",
+              "high_missing_frames(34.6%)",
+              "velocity_jumps(2)"
+            ]
+          },
+          {
+            rally_id: "11",
+            match_id: "2014_all_england_ws_final_wsx_lxr",
+            source_file: "data/cv_rallies/2014_all_england_ws_final_wsx_lxr/set1_rally11.json",
+            frame_count: 196,
+            physics_drag_residual_m: 0.229,
+            missing_frame_ratio: 0.1327,
+            impossible_velocity_jumps: 0,
+            impossible_velocity_jump_ratio: 0.0,
+            low_pose_confidence_ratio: 0.4286,
+            mean_pose_confidence: 0.441,
+            composite_anomaly_score: 3.412,
+            rank: 3,
+            percentile: 98.0,
+            flagged: true,
+            flag_reasons: [
+              "low_pose_conf(42.9%)"
+            ]
+          },
+          {
+            rally_id: "8",
+            match_id: "2016_all_england_ws_sf_wsx_tyz",
+            source_file: "data/cv_rallies/2016_all_england_ws_sf_wsx_tyz/set2_rally08.json",
+            frame_count: 274,
+            physics_drag_residual_m: 0.511,
+            missing_frame_ratio: 0.1752,
+            impossible_velocity_jumps: 1,
+            impossible_velocity_jump_ratio: 0.00365,
+            low_pose_confidence_ratio: 0.2628,
+            mean_pose_confidence: 0.548,
+            composite_anomaly_score: 3.1844,
+            rank: 4,
+            percentile: 97.0,
+            flagged: true,
+            flag_reasons: [
+              "high_drag_residual(0.511m)",
+              "velocity_jumps(1)",
+              "low_pose_conf(26.3%)"
+            ]
+          },
+          {
+            rally_id: "15",
+            match_id: "2023_all_england_ms_final_lsf_syq",
+            source_file: "data/cv_rallies/2023_all_england_ms_final_lsf_syq/set1_rally15.json",
+            frame_count: 184,
+            physics_drag_residual_m: 0.184,
+            missing_frame_ratio: 0.087,
+            impossible_velocity_jumps: 1,
+            impossible_velocity_jump_ratio: 0.005435,
+            low_pose_confidence_ratio: 0.0652,
+            mean_pose_confidence: 0.856,
+            composite_anomaly_score: 2.341,
+            rank: 5,
+            percentile: 96.0,
+            flagged: true,
+            flag_reasons: [
+              "velocity_jumps(1)"
+            ]
+          }
+        ]
+      };
+
+      const SAMPLE_STROKES = [
+        // Rally 1: 2012_london_olympics_ms_final_ld_lcw, rally_id 19
+        {
+          schema_version: "1.0.0", source_dataset: "custom_lin_dan",
+          match_id: "2012_london_olympics_ms_final_ld_lcw", set_id: 3, rally_id: 19, ball_round: 1,
+          frame_num: 12040, time_sec: 401.33, player_id: "lin_dan", opponent_id: "lee_chong_wei", player_side: "near",
+          stroke_type: "short_service", stroke_type_confidence: 0.96,
+          shuttle_physics_3d: { hit_pos_3d: [-0.45, -2.10, 1.05], landing_pos_3d: [0.35, 2.05, 1.68], init_vel_3d: [2.2, 11.4, 3.8], init_speed_mps: 12.2, launch_angle_deg: 18.1, drag_residual_m: 0.08, apex_height_m: 1.92, flight_duration_ms: 480, drag_length_m: 4.65 },
+          player_kinematics_3d: { smpl_frame_ref: { archive_uri: "smpl/2012_london_ms_f/r19.npz", frame_idx: 0, person_track_id: 1, model_family: "SMPL", estimator: "WHAM-v1", pose_confidence: 0.89 }, com_pos_3d: [-0.52, -2.35, 0.96], opponent_com_pos_3d: [0.40, 2.55, 0.94], split_step_offset_ms: null, hold_duration_ms: 110, balance_score: 0.93, is_jump_stroke: false },
+          era_tags: ["lin_dan_prime_2008_2013", "pre_115cm_service_rule", "hd_720p_broadcast", "fps_25_or_30", "bwf_standard_high_back_cam"],
+          qa_flags: { review_status: "auto_accepted", anomaly_score: 0.09, flags: [], reviewer_note: null }
+        },
+        {
+          schema_version: "1.0.0", source_dataset: "custom_lin_dan",
+          match_id: "2012_london_olympics_ms_final_ld_lcw", set_id: 3, rally_id: 19, ball_round: 2,
+          frame_num: 12055, time_sec: 401.83, player_id: "lee_chong_wei", opponent_id: "lin_dan", player_side: "far",
+          stroke_type: "lob", stroke_type_confidence: 0.91,
+          shuttle_physics_3d: { hit_pos_3d: [0.35, 2.05, 1.62], landing_pos_3d: [-1.85, -5.85, 2.75], init_vel_3d: [-4.1, -18.6, 15.2], init_speed_mps: 24.4, launch_angle_deg: 38.6, drag_residual_m: 0.14, apex_height_m: 5.95, flight_duration_ms: 1120, drag_length_m: 4.70 },
+          player_kinematics_3d: { smpl_frame_ref: { archive_uri: "smpl/2012_london_ms_f/r19.npz", frame_idx: 15, person_track_id: 2, model_family: "SMPL", estimator: "WHAM-v1", pose_confidence: 0.84 }, com_pos_3d: [0.42, 2.25, 0.92], opponent_com_pos_3d: [-0.45, -2.50, 0.95], split_step_offset_ms: -45, hold_duration_ms: 95, balance_score: 0.88, is_jump_stroke: false },
+          era_tags: ["lin_dan_prime_2008_2013", "pre_115cm_service_rule", "hd_720p_broadcast", "fps_25_or_30", "bwf_standard_high_back_cam"],
+          qa_flags: { review_status: "auto_accepted", anomaly_score: 0.15, flags: [], reviewer_note: null }
+        },
+        {
+          schema_version: "1.0.0", source_dataset: "custom_lin_dan",
+          match_id: "2012_london_olympics_ms_final_ld_lcw", set_id: 3, rally_id: 19, ball_round: 3,
+          frame_num: 12089, time_sec: 402.97, player_id: "lin_dan", opponent_id: "lee_chong_wei", player_side: "near",
+          stroke_type: "smash", stroke_type_confidence: 0.87,
+          shuttle_physics_3d: { hit_pos_3d: [-1.85, -5.85, 2.88], landing_pos_3d: [1.72, 3.95, 0.65], init_vel_3d: [18.5, 68.4, -14.2], init_speed_mps: 72.3, launch_angle_deg: -11.3, drag_residual_m: 0.78, apex_height_m: 2.88, flight_duration_ms: 410, drag_length_m: 4.55 },
+          player_kinematics_3d: { smpl_frame_ref: { archive_uri: "smpl/2012_london_ms_f/r19.npz", frame_idx: 49, person_track_id: 1, model_family: "SMPL", estimator: "WHAM-v1", pose_confidence: 0.62 }, com_pos_3d: [-1.72, -5.75, 1.38], opponent_com_pos_3d: [0.35, 3.60, 0.88], split_step_offset_ms: -20, hold_duration_ms: 140, balance_score: 0.81, is_jump_stroke: true },
+          era_tags: ["lin_dan_prime_2008_2013", "pre_115cm_service_rule", "hd_720p_broadcast", "fps_25_or_30", "bwf_standard_high_back_cam"],
+          qa_flags: { review_status: "needs_review", anomaly_score: 0.91, flags: ["high_drag_residual", "motion_blur_severe", "shuttle_occluded"], reviewer_note: null }
+        },
+        {
+          schema_version: "1.0.0", source_dataset: "custom_lin_dan",
+          match_id: "2012_london_olympics_ms_final_ld_lcw", set_id: 3, rally_id: 19, ball_round: 4,
+          frame_num: 12102, time_sec: 403.40, player_id: "lee_chong_wei", opponent_id: "lin_dan", player_side: "far",
+          stroke_type: "block", stroke_type_confidence: 0.74,
+          shuttle_physics_3d: { hit_pos_3d: [1.72, 3.95, 0.68], landing_pos_3d: [1.15, -1.45, 1.48], init_vel_3d: [-1.5, -12.8, 5.1], init_speed_mps: 13.9, launch_angle_deg: 21.6, drag_residual_m: 0.61, apex_height_m: 1.78, flight_duration_ms: 520, drag_length_m: 4.68 },
+          player_kinematics_3d: { smpl_frame_ref: { archive_uri: "smpl/2012_london_ms_f/r19.npz", frame_idx: 62, person_track_id: 2, model_family: "SMPL", estimator: "WHAM-v1", pose_confidence: 0.58 }, com_pos_3d: [1.50, 4.10, 0.78], opponent_com_pos_3d: [-0.85, -3.40, 0.92], split_step_offset_ms: 15, hold_duration_ms: 45, balance_score: 0.62, is_jump_stroke: false },
+          era_tags: ["lin_dan_prime_2008_2013", "pre_115cm_service_rule", "hd_720p_broadcast", "fps_25_or_30", "bwf_standard_high_back_cam"],
+          qa_flags: { review_status: "needs_review", anomaly_score: 0.84, flags: ["high_drag_residual", "hit_frame_uncertain"], reviewer_note: null }
+        },
+        {
+          schema_version: "1.0.0", source_dataset: "custom_lin_dan",
+          match_id: "2012_london_olympics_ms_final_ld_lcw", set_id: 3, rally_id: 19, ball_round: 5,
+          frame_num: 12118, time_sec: 403.93, player_id: "lin_dan", opponent_id: "lee_chong_wei", player_side: "near",
+          stroke_type: "cross_court_net_shot", stroke_type_confidence: 0.89,
+          shuttle_physics_3d: { hit_pos_3d: [1.15, -1.45, 1.42], landing_pos_3d: [-1.95, 1.15, 0.05], init_vel_3d: [-7.2, 6.4, 2.4], init_speed_mps: 9.9, launch_angle_deg: 14.0, drag_residual_m: 0.11, apex_height_m: 1.66, flight_duration_ms: 540, drag_length_m: 4.72 },
+          player_kinematics_3d: { smpl_frame_ref: { archive_uri: "smpl/2012_london_ms_f/r19.npz", frame_idx: 78, person_track_id: 1, model_family: "SMPL", estimator: "WHAM-v1", pose_confidence: 0.81 }, com_pos_3d: [0.95, -1.75, 0.86], opponent_com_pos_3d: [0.65, 2.85, 0.90], split_step_offset_ms: -30, hold_duration_ms: 195, balance_score: 0.86, is_jump_stroke: false },
+          era_tags: ["lin_dan_prime_2008_2013", "pre_115cm_service_rule", "hd_720p_broadcast", "fps_25_or_30", "bwf_standard_high_back_cam"],
+          qa_flags: { review_status: "auto_accepted", anomaly_score: 0.12, flags: [], reviewer_note: null }
+        },
+
+        // Rally 2: 2011_world_championships_ms_final_ld_lcw, rally_id 24
+        {
+          schema_version: "1.0.0", source_dataset: "custom_lin_dan",
+          match_id: "2011_world_championships_ms_final_ld_lcw", set_id: 2, rally_id: 24, ball_round: 1,
+          frame_num: 28410, time_sec: 947.00, player_id: "lee_chong_wei", opponent_id: "lin_dan", player_side: "far",
+          stroke_type: "short_service", stroke_type_confidence: 0.95,
+          shuttle_physics_3d: { hit_pos_3d: [0.30, 2.15, 1.08], landing_pos_3d: [-0.25, -2.05, 1.55], init_vel_3d: [-1.4, -10.8, 3.6], init_speed_mps: 11.5, launch_angle_deg: 18.2, drag_residual_m: 0.09, apex_height_m: 1.85, flight_duration_ms: 490, drag_length_m: 4.65 },
+          player_kinematics_3d: { smpl_frame_ref: { archive_uri: "smpl/2011_wc_ms_f/r24.npz", frame_idx: 0, person_track_id: 2, model_family: "SMPL", estimator: "WHAM-v1", pose_confidence: 0.82 }, com_pos_3d: [0.35, 2.35, 0.95], opponent_com_pos_3d: [-0.30, -2.40, 0.95], split_step_offset_ms: null, hold_duration_ms: 80, balance_score: 0.92, is_jump_stroke: false },
+          era_tags: ["lin_dan_prime_2008_2013", "pre_115cm_service_rule", "sd_480p_broadcast", "fps_25_or_30", "bwf_standard_high_back_cam"],
+          qa_flags: { review_status: "auto_accepted", anomaly_score: 0.11, flags: [], reviewer_note: null }
+        },
+        {
+          schema_version: "1.0.0", source_dataset: "custom_lin_dan",
+          match_id: "2011_world_championships_ms_final_ld_lcw", set_id: 2, rally_id: 24, ball_round: 2,
+          frame_num: 28426, time_sec: 947.53, player_id: "lin_dan", opponent_id: "lee_chong_wei", player_side: "near",
+          stroke_type: "net_shot", stroke_type_confidence: 0.88,
+          shuttle_physics_3d: { hit_pos_3d: [-0.25, -2.05, 1.52], landing_pos_3d: [-0.65, 1.05, 1.38], init_vel_3d: [-1.1, 8.2, 3.1], init_speed_mps: 8.8, launch_angle_deg: 20.5, drag_residual_m: 0.12, apex_height_m: 1.72, flight_duration_ms: 460, drag_length_m: 4.70 },
+          player_kinematics_3d: { smpl_frame_ref: { archive_uri: "smpl/2011_wc_ms_f/r24.npz", frame_idx: 16, person_track_id: 1, model_family: "SMPL", estimator: "WHAM-v1", pose_confidence: 0.78 }, com_pos_3d: [-0.30, -2.18, 0.88], opponent_com_pos_3d: [0.15, 2.20, 0.92], split_step_offset_ms: -35, hold_duration_ms: 155, balance_score: 0.85, is_jump_stroke: false },
+          era_tags: ["lin_dan_prime_2008_2013", "pre_115cm_service_rule", "sd_480p_broadcast", "fps_25_or_30", "bwf_standard_high_back_cam"],
+          qa_flags: { review_status: "auto_accepted", anomaly_score: 0.14, flags: [], reviewer_note: null }
+        },
+        {
+          schema_version: "1.0.0", source_dataset: "custom_lin_dan",
+          match_id: "2011_world_championships_ms_final_ld_lcw", set_id: 2, rally_id: 24, ball_round: 3,
+          frame_num: 28441, time_sec: 948.03, player_id: "lee_chong_wei", opponent_id: "lin_dan", player_side: "far",
+          stroke_type: "clear", stroke_type_confidence: 0.71,
+          shuttle_physics_3d: { hit_pos_3d: [-0.65, 1.05, 1.32], landing_pos_3d: [1.95, -6.15, 2.55], init_vel_3d: [6.4, -22.5, 21.8], init_speed_mps: 32.0, launch_angle_deg: 43.0, drag_residual_m: 0.56, apex_height_m: 6.95, flight_duration_ms: 1340, drag_length_m: 4.82 },
+          player_kinematics_3d: { smpl_frame_ref: { archive_uri: "smpl/2011_wc_ms_f/r24.npz", frame_idx: 31, person_track_id: 2, model_family: "SMPL", estimator: "WHAM-v1", pose_confidence: 0.55 }, com_pos_3d: [-0.55, 1.35, 0.82], opponent_com_pos_3d: [-0.15, -2.50, 0.94], split_step_offset_ms: -10, hold_duration_ms: 90, balance_score: 0.76, is_jump_stroke: false },
+          era_tags: ["lin_dan_prime_2008_2013", "pre_115cm_service_rule", "sd_480p_broadcast", "fps_25_or_30", "bwf_standard_high_back_cam"],
+          qa_flags: { review_status: "needs_review", anomaly_score: 0.88, flags: ["shuttle_occluded", "shuttle_track_interpolated", "high_drag_residual"], reviewer_note: null }
+        },
+        {
+          schema_version: "1.0.0", source_dataset: "custom_lin_dan",
+          match_id: "2011_world_championships_ms_final_ld_lcw", set_id: 2, rally_id: 24, ball_round: 4,
+          frame_num: 28482, time_sec: 949.40, player_id: "lin_dan", opponent_id: "lee_chong_wei", player_side: "near",
+          stroke_type: "drop", stroke_type_confidence: 0.84,
+          shuttle_physics_3d: { hit_pos_3d: [1.95, -6.15, 2.50], landing_pos_3d: [-1.45, 1.75, 0.12], init_vel_3d: [-8.4, 21.2, -3.2], init_speed_mps: 23.0, launch_angle_deg: -8.0, drag_residual_m: 0.21, apex_height_m: 2.50, flight_duration_ms: 680, drag_length_m: 4.65 },
+          player_kinematics_3d: { smpl_frame_ref: { archive_uri: "smpl/2011_wc_ms_f/r24.npz", frame_idx: 72, person_track_id: 1, model_family: "SMPL", estimator: "WHAM-v1", pose_confidence: 0.74 }, com_pos_3d: [1.80, -6.00, 1.05], opponent_com_pos_3d: [0.10, 3.20, 0.92], split_step_offset_ms: -25, hold_duration_ms: 210, balance_score: 0.84, is_jump_stroke: false },
+          era_tags: ["lin_dan_prime_2008_2013", "pre_115cm_service_rule", "sd_480p_broadcast", "fps_25_or_30", "bwf_standard_high_back_cam"],
+          qa_flags: { review_status: "auto_accepted", anomaly_score: 0.22, flags: [], reviewer_note: null }
+        },
+
+        // Rally 3: 2014_all_england_ws_final_wsx_lxr, rally_id 11
+        {
+          schema_version: "1.0.0", source_dataset: "custom_wang_shixian",
+          match_id: "2014_all_england_ws_final_wsx_lxr", set_id: 1, rally_id: 11, ball_round: 1,
+          frame_num: 9120, time_sec: 304.00, player_id: "wang_shixian", opponent_id: "li_xuerui", player_side: "near",
+          stroke_type: "short_service", stroke_type_confidence: 0.94,
+          shuttle_physics_3d: { hit_pos_3d: [0.22, -2.05, 1.04], landing_pos_3d: [-0.30, 2.02, 1.58], init_vel_3d: [-1.2, 10.6, 3.4], init_speed_mps: 11.2, launch_angle_deg: 17.6, drag_residual_m: 0.11, apex_height_m: 1.82, flight_duration_ms: 495, drag_length_m: 4.62 },
+          player_kinematics_3d: { smpl_frame_ref: { archive_uri: "smpl/2014_ae_ws_f/r11.npz", frame_idx: 0, person_track_id: 1, model_family: "SMPL", estimator: "4DHumans-HMR2.0", pose_confidence: 0.72 }, com_pos_3d: [0.28, -2.25, 0.91], opponent_com_pos_3d: [-0.32, 2.35, 0.93], split_step_offset_ms: null, hold_duration_ms: 90, balance_score: 0.90, is_jump_stroke: false },
+          era_tags: ["wang_shixian_career_2010_2016", "pre_115cm_service_rule", "hd_720p_broadcast", "fps_25_or_30", "bwf_standard_high_back_cam"],
+          qa_flags: { review_status: "auto_accepted", anomaly_score: 0.12, flags: [], reviewer_note: null }
+        },
+        {
+          schema_version: "1.0.0", source_dataset: "custom_wang_shixian",
+          match_id: "2014_all_england_ws_final_wsx_lxr", set_id: 1, rally_id: 11, ball_round: 2,
+          frame_num: 9136, time_sec: 304.53, player_id: "li_xuerui", opponent_id: "wang_shixian", player_side: "far",
+          stroke_type: "push", stroke_type_confidence: 0.81,
+          shuttle_physics_3d: { hit_pos_3d: [-0.30, 2.02, 1.54], landing_pos_3d: [-1.75, -4.40, 1.95], init_vel_3d: [-4.8, -19.2, 5.4], init_speed_mps: 20.5, launch_angle_deg: 15.3, drag_residual_m: 0.18, apex_height_m: 2.45, flight_duration_ms: 610, drag_length_m: 4.66 },
+          player_kinematics_3d: { smpl_frame_ref: { archive_uri: "smpl/2014_ae_ws_f/r11.npz", frame_idx: 16, person_track_id: 2, model_family: "SMPL", estimator: "4DHumans-HMR2.0", pose_confidence: 0.38 }, com_pos_3d: [-0.35, 2.15, 0.88], opponent_com_pos_3d: [0.10, -2.55, 0.90], split_step_offset_ms: -20, hold_duration_ms: 70, balance_score: 0.79, is_jump_stroke: false },
+          era_tags: ["wang_shixian_career_2010_2016", "pre_115cm_service_rule", "hd_720p_broadcast", "fps_25_or_30", "bwf_standard_high_back_cam"],
+          qa_flags: { review_status: "needs_review", anomaly_score: 0.74, flags: ["low_smpl_confidence"], reviewer_note: null }
+        },
+        {
+          schema_version: "1.0.0", source_dataset: "custom_wang_shixian",
+          match_id: "2014_all_england_ws_final_wsx_lxr", set_id: 1, rally_id: 11, ball_round: 3,
+          frame_num: 9155, time_sec: 305.17, player_id: "wang_shixian", opponent_id: "li_xuerui", player_side: "near",
+          stroke_type: "net_shot", stroke_type_confidence: 0.76,
+          shuttle_physics_3d: { hit_pos_3d: [-1.75, -4.40, 1.90], landing_pos_3d: [-1.42, 0.92, 1.25], init_vel_3d: [1.1, 14.2, 2.5], init_speed_mps: 14.5, launch_angle_deg: 10.0, drag_residual_m: 0.24, apex_height_m: 2.08, flight_duration_ms: 580, drag_length_m: 4.65 },
+          player_kinematics_3d: { smpl_frame_ref: { archive_uri: "smpl/2014_ae_ws_f/r11.npz", frame_idx: 35, person_track_id: 1, model_family: "SMPL", estimator: "4DHumans-HMR2.0", pose_confidence: 0.31 }, com_pos_3d: [-1.62, -4.20, 0.85], opponent_com_pos_3d: [-0.90, 1.60, 0.88], split_step_offset_ms: -40, hold_duration_ms: 175, balance_score: 0.71, is_jump_stroke: false },
+          era_tags: ["wang_shixian_career_2010_2016", "pre_115cm_service_rule", "hd_720p_broadcast", "fps_25_or_30", "bwf_standard_high_back_cam"],
+          qa_flags: { review_status: "needs_review", anomaly_score: 0.82, flags: ["low_smpl_confidence", "player_id_swap_suspected"], reviewer_note: null }
+        },
+
+        // Rally 4: 2016_all_england_ws_sf_wsx_tyz, rally_id 8
+        {
+          schema_version: "1.0.0", source_dataset: "custom_wang_shixian",
+          match_id: "2016_all_england_ws_sf_wsx_tyz", set_id: 2, rally_id: 8, ball_round: 1,
+          frame_num: 17510, time_sec: 583.67, player_id: "tai_tzu_ying", opponent_id: "wang_shixian", player_side: "far",
+          stroke_type: "clear", stroke_type_confidence: 0.90,
+          shuttle_physics_3d: { hit_pos_3d: [1.65, 5.40, 2.42], landing_pos_3d: [-1.92, -5.75, 2.38], init_vel_3d: [-6.8, -21.0, 16.5], init_speed_mps: 27.6, launch_angle_deg: 36.8, drag_residual_m: 0.22, apex_height_m: 6.10, flight_duration_ms: 1210, drag_length_m: 4.72 },
+          player_kinematics_3d: { smpl_frame_ref: { archive_uri: "smpl/2016_ae_ws_sf/r08.npz", frame_idx: 0, person_track_id: 2, model_family: "SMPL", estimator: "WHAM-v1", pose_confidence: 0.76 }, com_pos_3d: [1.55, 5.25, 0.94], opponent_com_pos_3d: [-0.20, -2.90, 0.91], split_step_offset_ms: -30, hold_duration_ms: 165, balance_score: 0.87, is_jump_stroke: false },
+          era_tags: ["wang_shixian_career_2010_2016", "pre_115cm_service_rule", "fhd_1080p_broadcast", "fps_25_or_30", "non_standard_camera_angle"],
+          qa_flags: { review_status: "auto_accepted", anomaly_score: 0.21, flags: [], reviewer_note: null }
+        },
+        {
+          schema_version: "1.0.0", source_dataset: "custom_wang_shixian",
+          match_id: "2016_all_england_ws_sf_wsx_tyz", set_id: 2, rally_id: 8, ball_round: 2,
+          frame_num: 17548, time_sec: 584.93, player_id: "wang_shixian", opponent_id: "tai_tzu_ying", player_side: "near",
+          stroke_type: "drop", stroke_type_confidence: 0.68,
+          shuttle_physics_3d: { hit_pos_3d: [-1.92, -5.75, 2.35], landing_pos_3d: [1.88, 1.42, 0.45], init_vel_3d: [10.4, 20.5, -2.1], init_speed_mps: 23.1, launch_angle_deg: -5.2, drag_residual_m: 0.62, apex_height_m: 2.35, flight_duration_ms: 650, drag_length_m: 4.58 },
+          player_kinematics_3d: { smpl_frame_ref: { archive_uri: "smpl/2016_ae_ws_sf/r08.npz", frame_idx: 38, person_track_id: 1, model_family: "SMPL", estimator: "WHAM-v1", pose_confidence: 0.44 }, com_pos_3d: [-1.82, -5.60, 0.90], opponent_com_pos_3d: [0.30, 3.10, 0.90], split_step_offset_ms: -15, hold_duration_ms: 235, balance_score: 0.77, is_jump_stroke: false },
+          era_tags: ["wang_shixian_career_2010_2016", "pre_115cm_service_rule", "fhd_1080p_broadcast", "fps_25_or_30", "non_standard_camera_angle"],
+          qa_flags: { review_status: "needs_review", anomaly_score: 0.85, flags: ["homography_drift", "high_drag_residual", "low_smpl_confidence"], reviewer_note: null }
+        },
+        {
+          schema_version: "1.0.0", source_dataset: "custom_wang_shixian",
+          match_id: "2016_all_england_ws_sf_wsx_tyz", set_id: 2, rally_id: 8, ball_round: 3,
+          frame_num: 17568, time_sec: 585.60, player_id: "tai_tzu_ying", opponent_id: "wang_shixian", player_side: "far",
+          stroke_type: "cross_court_net_shot", stroke_type_confidence: 0.83,
+          shuttle_physics_3d: { hit_pos_3d: [1.88, 1.42, 0.52], landing_pos_3d: [-1.62, -1.10, 0.08], init_vel_3d: [-9.2, -6.6, 5.2], init_speed_mps: 12.4, launch_angle_deg: 24.8, drag_residual_m: 0.39, apex_height_m: 1.76, flight_duration_ms: 560, drag_length_m: 4.64 },
+          player_kinematics_3d: { smpl_frame_ref: { archive_uri: "smpl/2016_ae_ws_sf/r08.npz", frame_idx: 58, person_track_id: 2, model_family: "SMPL", estimator: "WHAM-v1", pose_confidence: 0.51 }, com_pos_3d: [1.65, 1.70, 0.74], opponent_com_pos_3d: [-0.40, -3.10, 0.88], split_step_offset_ms: 10, hold_duration_ms: 260, balance_score: 0.69, is_jump_stroke: false },
+          era_tags: ["wang_shixian_career_2010_2016", "pre_115cm_service_rule", "fhd_1080p_broadcast", "fps_25_or_30", "non_standard_camera_angle"],
+          qa_flags: { review_status: "needs_review", anomaly_score: 0.66, flags: ["homography_drift"], reviewer_note: null }
+        },
+
+        // Rally 5: 2023_all_england_ms_final_lsf_syq, rally_id 15
+        {
+          schema_version: "1.0.0", source_dataset: "custom_other",
+          match_id: "2023_all_england_ms_final_lsf_syq", set_id: 1, rally_id: 15, ball_round: 1,
+          frame_num: 31200, time_sec: 520.00, player_id: "li_shifeng", opponent_id: "shi_yuqi", player_side: "near",
+          stroke_type: "short_service", stroke_type_confidence: 0.98,
+          shuttle_physics_3d: { hit_pos_3d: [-0.20, -2.02, 1.12], landing_pos_3d: [0.22, 2.04, 1.62], init_vel_3d: [1.1, 10.9, 3.3], init_speed_mps: 11.4, launch_angle_deg: 16.8, drag_residual_m: 0.06, apex_height_m: 1.80, flight_duration_ms: 470, drag_length_m: 4.68 },
+          player_kinematics_3d: { smpl_frame_ref: { archive_uri: "smpl/2023_ae_ms_f/r15.npz", frame_idx: 0, person_track_id: 1, model_family: "SMPL", estimator: "WHAM-v1", pose_confidence: 0.91 }, com_pos_3d: [-0.25, -2.20, 0.96], opponent_com_pos_3d: [0.28, 2.25, 0.95], split_step_offset_ms: null, hold_duration_ms: 75, balance_score: 0.95, is_jump_stroke: false },
+          era_tags: ["modern_bwf_2023_plus", "post_115cm_service_rule", "fhd_1080p_broadcast", "fps_50_or_60", "bwf_standard_high_back_cam"],
+          qa_flags: { review_status: "auto_accepted", anomaly_score: 0.07, flags: [], reviewer_note: null }
+        },
+        {
+          schema_version: "1.0.0", source_dataset: "custom_other",
+          match_id: "2023_all_england_ms_final_lsf_syq", set_id: 1, rally_id: 15, ball_round: 2,
+          frame_num: 31228, time_sec: 520.47, player_id: "shi_yuqi", opponent_id: "li_shifeng", player_side: "far",
+          stroke_type: "drive", stroke_type_confidence: 0.92,
+          shuttle_physics_3d: { hit_pos_3d: [0.22, 2.04, 1.60], landing_pos_3d: [1.45, -4.15, 1.55], init_vel_3d: [6.2, -31.8, 1.4], init_speed_mps: 32.4, launch_angle_deg: 2.5, drag_residual_m: 0.24, apex_height_m: 1.82, flight_duration_ms: 340, drag_length_m: 4.65 },
+          player_kinematics_3d: { smpl_frame_ref: { archive_uri: "smpl/2023_ae_ms_f/r15.npz", frame_idx: 28, person_track_id: 2, model_family: "SMPL", estimator: "WHAM-v1", pose_confidence: 0.87 }, com_pos_3d: [0.30, 2.18, 0.92], opponent_com_pos_3d: [0.15, -2.55, 0.93], split_step_offset_ms: -25, hold_duration_ms: 60, balance_score: 0.89, is_jump_stroke: false },
+          era_tags: ["modern_bwf_2023_plus", "post_115cm_service_rule", "fhd_1080p_broadcast", "fps_50_or_60", "bwf_standard_high_back_cam"],
+          qa_flags: { review_status: "needs_review", anomaly_score: 0.58, flags: ["hit_frame_uncertain"], reviewer_note: null }
+        },
+        {
+          schema_version: "1.0.0", source_dataset: "custom_other",
+          match_id: "2023_all_england_ms_final_lsf_syq", set_id: 1, rally_id: 15, ball_round: 3,
+          frame_num: 31249, time_sec: 520.82, player_id: "li_shifeng", opponent_id: "shi_yuqi", player_side: "near",
+          stroke_type: "defensive_return_drive", stroke_type_confidence: 0.93,
+          shuttle_physics_3d: { hit_pos_3d: [1.45, -4.15, 1.52], landing_pos_3d: [-1.85, 5.20, 0.20], init_vel_3d: [-12.2, 34.4, 2.8], init_speed_mps: 36.6, launch_angle_deg: 4.4, drag_residual_m: 0.13, apex_height_m: 1.96, flight_duration_ms: 480, drag_length_m: 4.66 },
+          player_kinematics_3d: { smpl_frame_ref: { archive_uri: "smpl/2023_ae_ms_f/r15.npz", frame_idx: 49, person_track_id: 1, model_family: "SMPL", estimator: "WHAM-v1", pose_confidence: 0.85 }, com_pos_3d: [1.22, -4.05, 0.88], opponent_com_pos_3d: [0.35, 3.10, 0.92], split_step_offset_ms: -15, hold_duration_ms: 55, balance_score: 0.84, is_jump_stroke: false },
+          era_tags: ["modern_bwf_2023_plus", "post_115cm_service_rule", "fhd_1080p_broadcast", "fps_50_or_60", "bwf_standard_high_back_cam"],
+          qa_flags: { review_status: "auto_accepted", anomaly_score: 0.14, flags: [], reviewer_note: null }
+        }
+      ];
+
+      // =========================================================================
+      // 2. Application State
+      // =========================================================================
+      const STORAGE_KEY = "badminton_cv_qa_decisions_v1";
+
+      const state = {
+        sourceName: "sample_qa_queue.json",
+        queueMeta: null,
+        rallies: [],          // RallyMetrics[] from qa_queue.json
+        strokesByKey: new Map(), // "match_id::rally_id" -> ShuttleSet-3D stroke[]
+        decisions: {},        // key -> { decision, note, decided_at_utc }
+        filter: "all",        // "all" | "pending" | "decided"
+        currentKey: null,
+        selectedStrokeIdx: -1,
+        videoObjectUrl: null
+      };
+
+      // DOM refs
+      const el = {
+        sourceLabel: document.getElementById("sourceLabel"),
+        segApprove: document.getElementById("segApprove"),
+        segReject: document.getElementById("segReject"),
+        segRetrack: document.getElementById("segRetrack"),
+        progressText: document.getElementById("progressText"),
+        queueList: document.getElementById("queueList"),
+        cntAll: document.getElementById("cntAll"),
+        cntPending: document.getElementById("cntPending"),
+        cntDecided: document.getElementById("cntDecided"),
+        metaConfig: document.getElementById("metaConfig"),
+        metaCounts: document.getElementById("metaCounts"),
+        rhMatchRally: document.getElementById("rhMatchRally"),
+        rhStatusPill: document.getElementById("rhStatusPill"),
+        rhRank: document.getElementById("rhRank"),
+        rhFrames: document.getElementById("rhFrames"),
+        rhSource: document.getElementById("rhSource"),
+        rhTags: document.getElementById("rhTags"),
+        cardComposite: document.getElementById("cardComposite"),
+        valComposite: document.getElementById("valComposite"),
+        subComposite: document.getElementById("subComposite"),
+        barComposite: document.getElementById("barComposite"),
+        cardResidual: document.getElementById("cardResidual"),
+        valResidual: document.getElementById("valResidual"),
+        subResidual: document.getElementById("subResidual"),
+        barResidual: document.getElementById("barResidual"),
+        cardMissing: document.getElementById("cardMissing"),
+        valMissing: document.getElementById("valMissing"),
+        subMissing: document.getElementById("subMissing"),
+        barMissing: document.getElementById("barMissing"),
+        cardVelocity: document.getElementById("cardVelocity"),
+        valVelocity: document.getElementById("valVelocity"),
+        subVelocity: document.getElementById("subVelocity"),
+        barVelocity: document.getElementById("barVelocity"),
+        cardPose: document.getElementById("cardPose"),
+        valPose: document.getElementById("valPose"),
+        subPose: document.getElementById("subPose"),
+        barPose: document.getElementById("barPose"),
+        courtCanvas: document.getElementById("courtCanvas"),
+        sideCanvas: document.getElementById("sideCanvas"),
+        strokeHint: document.getElementById("strokeHint"),
+        strokeTableTitle: document.getElementById("strokeTableTitle"),
+        strokeTableBody: document.getElementById("strokeTableBody"),
+        btnApprove: document.getElementById("btnApprove"),
+        btnReject: document.getElementById("btnReject"),
+        btnRetrack: document.getElementById("btnRetrack"),
+        noteInput: document.getElementById("noteInput"),
+        chkAutoAdvance: document.getElementById("chkAutoAdvance"),
+        btnPrev: document.getElementById("btnPrev"),
+        btnNext: document.getElementById("btnNext"),
+        btnLoadQueue: document.getElementById("btnLoadQueue"),
+        btnLoadStrokes: document.getElementById("btnLoadStrokes"),
+        btnLoadVideo: document.getElementById("btnLoadVideo"),
+        btnResetSample: document.getElementById("btnResetSample"),
+        btnExport: document.getElementById("btnExport"),
+        queueFileInput: document.getElementById("queueFileInput"),
+        strokesFileInput: document.getElementById("strokesFileInput"),
+        videoFileInput: document.getElementById("videoFileInput"),
+        videoPanel: document.getElementById("videoPanel"),
+        videoTitle: document.getElementById("videoTitle"),
+        videoPlayer: document.getElementById("videoPlayer"),
+        videoTimeInfo: document.getElementById("videoTimeInfo"),
+        btnCloseVideo: document.getElementById("btnCloseVideo"),
+        btnStepBack: document.getElementById("btnStepBack"),
+        btnStepFwd: document.getElementById("btnStepFwd"),
+        dropOverlay: document.getElementById("dropOverlay"),
+        toast: document.getElementById("toast")
+      };
+
+      // =========================================================================
+      // 3. Helpers
+      // =========================================================================
+      function rallyKey(matchId, rallyId) {
+        return `${String(matchId || "unknown")}::${String(rallyId || "")}`;
+      }
+
+      function normalizeNumericId(val) {
+        const m = String(val || "").match(/(\d+)$/);
+        return m ? String(Number(m[1])) : String(val || "");
+      }
+
+      function getStrokesForRally(rally) {
+        if (!rally) return [];
+        const exact = state.strokesByKey.get(rallyKey(rally.match_id, rally.rally_id));
+        if (exact && exact.length) return exact;
+        const norm = state.strokesByKey.get(rallyKey(rally.match_id, normalizeNumericId(rally.rally_id)));
+        if (norm && norm.length) return norm;
+        return [];
+      }
+
+      function isStrokeFlagged(stroke) {
+        if (!stroke) return false;
+        const qa = stroke.qa_flags || {};
+        if (qa.review_status === "needs_review" || qa.review_status === "rejected") return true;
+        if (Array.isArray(qa.flags) && qa.flags.some((f) => f !== "verified_by_human" && f !== "corrected_by_human")) {
+          return true;
+        }
+        const phys = stroke.shuttle_physics_3d || {};
+        if (typeof phys.drag_residual_m === "number" && phys.drag_residual_m >= 0.35) return true;
+        return false;
+      }
+
+      function showToast(msg) {
+        el.toast.textContent = msg;
+        el.toast.classList.add("show");
+        clearTimeout(showToast._t);
+        showToast._t = setTimeout(() => el.toast.classList.remove("show"), 2600);
+      }
+
+      function saveLocalDecisions() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state.decisions));
+        } catch (_err) {
+          // Ignore storage quota errors in private mode
+        }
+      }
+
+      function loadLocalDecisions() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === "object") {
+              state.decisions = parsed;
+            }
+          }
+        } catch (_err) {
+          // Ignore corrupted storage
+        }
+      }
+
+      function indexStrokes(records) {
+        const map = new Map();
+        for (const rec of records) {
+          if (!rec || typeof rec !== "object") continue;
+          const k1 = rallyKey(rec.match_id, rec.rally_id);
+          if (!map.has(k1)) map.set(k1, []);
+          map.get(k1).push(rec);
+          const k2 = rallyKey(rec.match_id, normalizeNumericId(rec.rally_id));
+          if (k2 !== k1) {
+            if (!map.has(k2)) map.set(k2, []);
+            map.get(k2).push(rec);
+          }
+        }
+        for (const arr of map.values()) {
+          arr.sort((a, b) => (a.ball_round || 0) - (b.ball_round || 0));
+        }
+        return map;
+      }
+
+      function getFilteredRallies() {
+        return state.rallies.filter((r) => {
+          const k = rallyKey(r.match_id, r.rally_id);
+          const hasDec = Boolean(state.decisions[k] && state.decisions[k].decision);
+          if (state.filter === "pending") return !hasDec;
+          if (state.filter === "decided") return hasDec;
+          return true;
+        });
+      }
+
+      function getCurrentRally() {
+        if (!state.currentKey) return state.rallies[0] || null;
+        return state.rallies.find((r) => rallyKey(r.match_id, r.rally_id) === state.currentKey) || state.rallies[0] || null;
+      }
+
+      // =========================================================================
+      // 4. Data Loading (Queue JSON, ShuttleSet-3D JSON/JSONL, Local MP4)
+      // =========================================================================
+      function loadQueueData(parsed, fileName) {
+        let list = [];
+        let meta = null;
+        if (Array.isArray(parsed)) {
+          list = parsed;
+        } else if (parsed && Array.isArray(parsed.review_queue)) {
+          list = parsed.review_queue;
+          meta = parsed;
+        } else if (parsed && Array.isArray(parsed.all_rallies)) {
+          list = parsed.all_rallies;
+          meta = parsed;
+        } else {
+          showToast("Unsupported QA queue JSON format");
+          return false;
+        }
+
+        state.sourceName = fileName || "qa_queue.json";
+        state.queueMeta = meta;
+        state.rallies = list;
+        state.currentKey = list.length ? rallyKey(list[0].match_id, list[0].rally_id) : null;
+        state.selectedStrokeIdx = -1;
+        el.sourceLabel.textContent = `${state.sourceName} (${list.length} rallies)`;
+        renderAll();
+        return true;
+      }
+
+      function loadStrokesData(text, fileName) {
+        let records = [];
+        const trimmed = text.trim();
+        if (!trimmed) return false;
+        try {
+          const parsed = JSON.parse(trimmed);
+          if (Array.isArray(parsed)) {
+            records = parsed;
+          } else if (parsed && Array.isArray(parsed.strokes)) {
+            records = parsed.strokes;
+          } else if (parsed && Array.isArray(parsed.records)) {
+            records = parsed.records;
+          } else if (parsed && parsed.shuttle_physics_3d) {
+            records = [parsed];
+          }
+        } catch (_err) {
+          // Fallback to JSONL
+          const lines = trimmed.split(/\r?\n/);
+          for (const line of lines) {
+            const s = line.trim();
+            if (!s) continue;
+            try {
+              const obj = JSON.parse(s);
+              if (obj && typeof obj === "object") records.push(obj);
+            } catch (_lineErr) {
+              // skip malformed line
+            }
+          }
+        }
+
+        if (!records.length) {
+          showToast("No ShuttleSet-3D stroke records found");
+          return false;
+        }
+        state.strokesByKey = indexStrokes(records);
+        state.selectedStrokeIdx = -1;
+        showToast(`Loaded ${records.length} ShuttleSet-3D strokes from ${fileName}`);
+        renderMain();
+        return true;
+      }
+
+      function attachVideoFile(file) {
+        if (state.videoObjectUrl) {
+          URL.revokeObjectURL(state.videoObjectUrl);
+        }
+        state.videoObjectUrl = URL.createObjectURL(file);
+        el.videoPlayer.src = state.videoObjectUrl;
+        el.videoTitle.textContent = `Local Clip: ${file.name}`;
+        el.videoPanel.classList.add("visible");
+        showToast(`Attached clip: ${file.name}`);
+      }
+
+      function handleDroppedOrPickedFile(file, forcedType) {
+        if (!file) return;
+        const lower = file.name.toLowerCase();
+        if (forcedType === "video" || lower.endsWith(".mp4") || lower.endsWith(".webm") || lower.endsWith(".mov")) {
+          attachVideoFile(file);
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+          const text = String(reader.result || "");
+          if (forcedType === "strokes" || lower.endsWith(".jsonl")) {
+            loadStrokesData(text, file.name);
+            return;
+          }
+          try {
+            const parsed = JSON.parse(text);
+            const looksLikeQueue =
+              forcedType === "queue" ||
+              (parsed && Array.isArray(parsed.review_queue)) ||
+              (Array.isArray(parsed) && parsed[0] && typeof parsed[0].composite_anomaly_score === "number");
+            if (looksLikeQueue) {
+              if (loadQueueData(parsed, file.name)) {
+                showToast(`Loaded ${state.rallies.length} flagged rallies from ${file.name}`);
+              }
+              return;
+            }
+            loadStrokesData(text, file.name);
+          } catch (_err) {
+            // Try JSONL ShuttleSet-3D
+            loadStrokesData(text, file.name);
+          }
+        };
+        reader.readAsText(file);
+      }
+
+      // =========================================================================
+      // 5. Rendering UI
+      // =========================================================================
+      function renderProgress() {
+        const total = state.rallies.length || 1;
+        let approved = 0;
+        let rejected = 0;
+        let retrack = 0;
+        for (const r of state.rallies) {
+          const d = state.decisions[rallyKey(r.match_id, r.rally_id)];
+          if (!d || !d.decision) continue;
+          if (d.decision === "approve") approved++;
+          else if (d.decision === "reject") rejected++;
+          else if (d.decision === "retrack") retrack++;
+        }
+        const decided = approved + rejected + retrack;
+        const pending = state.rallies.length - decided;
+
+        el.segApprove.style.width = `${(approved / total) * 100}%`;
+        el.segReject.style.width = `${(rejected / total) * 100}%`;
+        el.segRetrack.style.width = `${(retrack / total) * 100}%`;
+        el.progressText.textContent = `${decided} / ${state.rallies.length} reviewed`;
+        el.cntAll.textContent = String(state.rallies.length);
+        el.cntPending.textContent = String(pending);
+        el.cntDecided.textContent = String(decided);
+        el.metaCounts.textContent = `A:${approved} R:${rejected} F:${retrack}`;
+
+        const topPct = state.queueMeta && state.queueMeta.config ? state.queueMeta.config.top_percent : 5.0;
+        el.metaConfig.textContent = `top ${topPct}% · MAD`;
+      }
+
+      function statusBadge(decision) {
+        if (decision === "approve") return { cls: "pill pill-approve", text: "Approved" };
+        if (decision === "reject") return { cls: "pill pill-reject", text: "Rejected" };
+        if (decision === "retrack") return { cls: "pill pill-retrack", text: "Re-track" };
+        return { cls: "pill pill-pending", text: "Pending" };
+      }
+
+      function renderQueueList() {
+        const items = getFilteredRallies();
+        el.queueList.innerHTML = "";
+        if (!items.length) {
+          const empty = document.createElement("div");
+          empty.style.cssText = "padding:18px 10px; text-align:center; color:var(--text-2); font-size:12px;";
+          empty.textContent = "No rallies in this filter.";
+          el.queueList.appendChild(empty);
+          return;
+        }
+        for (const r of items) {
+          const k = rallyKey(r.match_id, r.rally_id);
+          const dec = state.decisions[k];
+          const badge = statusBadge(dec && dec.decision);
+          const div = document.createElement("div");
+          div.className = "queue-item" + (k === state.currentKey ? " active" : "");
+          div.innerHTML = `
+            <div class="qi-top">
+              <span class="qi-rank">#${r.rank ?? "-"}</span>
+              <span class="${badge.cls}">${badge.text}</span>
+            </div>
+            <div class="qi-title" title="${escapeHtml(r.match_id)}">${escapeHtml(r.match_id)}</div>
+            <div class="qi-sub">
+              <span>rally ${escapeHtml(String(r.rally_id))}</span>
+              <span class="qi-score">MAD ${Number(r.composite_anomaly_score || 0).toFixed(2)}</span>
+            </div>
+          `;
+          div.addEventListener("click", () => {
+            state.currentKey = k;
+            state.selectedStrokeIdx = -1;
+            renderQueueList();
+            renderMain();
+          });
+          el.queueList.appendChild(div);
+        }
+      }
+
+      function escapeHtml(str) {
+        return String(str || "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      function setMetricCard(card, valEl, subEl, barEl, valueText, subText, ratio01, severity) {
+        card.className = "metric-card" + (severity === "high" ? " sev-high" : severity === "warn" ? " sev-warn" : "");
+        valEl.textContent = valueText;
+        subEl.textContent = subText;
+        const pct = Math.max(4, Math.min(100, Math.round(ratio01 * 100)));
+        barEl.style.width = `${pct}%`;
+        barEl.style.background = severity === "high" ? "var(--reject)" : severity === "warn" ? "var(--retrack)" : "var(--accent)";
+      }
+
+      function renderMain() {
+        const rally = getCurrentRally();
+        if (!rally) return;
+        const k = rallyKey(rally.match_id, rally.rally_id);
+        const dec = state.decisions[k] || {};
+        const strokes = getStrokesForRally(rally);
+
+        // Header
+        el.rhMatchRally.textContent = `${rally.match_id} · Rally ${rally.rally_id}`;
+        const badge = statusBadge(dec.decision);
+        el.rhStatusPill.className = badge.cls;
+        el.rhStatusPill.textContent = badge.text;
+        el.rhRank.textContent = `Rank #${rally.rank ?? "-"} (${Number(rally.percentile ?? 0).toFixed(1)} pct)`;
+        el.rhFrames.textContent = `${rally.frame_count ?? 0} frames`;
+        el.rhSource.textContent = rally.source_file || "—";
+
+        // Tags: flag_reasons + era_tags
+        el.rhTags.innerHTML = "";
+        for (const reason of (rally.flag_reasons || [])) {
+          const span = document.createElement("span");
+          span.className = "reason-chip";
+          span.textContent = reason;
+          el.rhTags.appendChild(span);
+        }
+        const eraTags = strokes.length && Array.isArray(strokes[0].era_tags) ? strokes[0].era_tags : [];
+        for (const tag of eraTags) {
+          const span = document.createElement("span");
+          span.className = "era-chip";
+          span.textContent = tag;
+          el.rhTags.appendChild(span);
+        }
+
+        // 5 Anomaly Breakdown Cards
+        const comp = Number(rally.composite_anomaly_score || 0);
+        setMetricCard(
+          el.cardComposite, el.valComposite, el.subComposite, el.barComposite,
+          comp.toFixed(3),
+          `Rank #${rally.rank ?? "-"} · Top ${(100 - Number(rally.percentile ?? 95)).toFixed(1)}%`,
+          comp / 5.5,
+          comp >= 3.5 ? "high" : comp >= 2.2 ? "warn" : "ok"
+        );
+
+        const res = Number(rally.physics_drag_residual_m || 0);
+        setMetricCard(
+          el.cardResidual, el.valResidual, el.subResidual, el.barResidual,
+          `${res.toFixed(3)} m`,
+          "Hard limit: 0.350 m",
+          res / 0.80,
+          res >= 0.35 ? "high" : res >= 0.22 ? "warn" : "ok"
+        );
+
+        const miss = Number(rally.missing_frame_ratio || 0);
+        setMetricCard(
+          el.cardMissing, el.valMissing, el.subMissing, el.barMissing,
+          `${(miss * 100).toFixed(1)}%`,
+          "Hard limit: 20.0%",
+          miss / 0.45,
+          miss >= 0.20 ? "high" : miss >= 0.12 ? "warn" : "ok"
+        );
+
+        const jumps = Number(rally.impossible_velocity_jumps || 0);
+        const jumpRatio = Number(rally.impossible_velocity_jump_ratio || 0);
+        setMetricCard(
+          el.cardVelocity, el.valVelocity, el.subVelocity, el.barVelocity,
+          `${jumps}`,
+          `${(jumpRatio * 100).toFixed(2)}% frames (>145 m/s)`,
+          jumps / 4,
+          jumps >= 2 ? "high" : jumps >= 1 ? "warn" : "ok"
+        );
+
+        const lowPose = Number(rally.low_pose_confidence_ratio || 0);
+        const meanPose = rally.mean_pose_confidence != null ? Number(rally.mean_pose_confidence).toFixed(3) : "n/a";
+        setMetricCard(
+          el.cardPose, el.valPose, el.subPose, el.barPose,
+          `${(lowPose * 100).toFixed(1)}%`,
+          `Mean conf: ${meanPose} (thr 0.50)`,
+          lowPose / 0.50,
+          lowPose >= 0.25 ? "high" : lowPose >= 0.15 ? "warn" : "ok"
+        );
+
+        // Decision buttons & Note input
+        el.btnApprove.classList.toggle("selected", dec.decision === "approve");
+        el.btnReject.classList.toggle("selected", dec.decision === "reject");
+        el.btnRetrack.classList.toggle("selected", dec.decision === "retrack");
+        el.noteInput.value = dec.note || "";
+
+        // Stroke table & Canvases
+        renderStrokeTable(strokes);
+        drawCourtCanvas(strokes);
+        drawSideCanvas(strokes);
+      }
+
+      function renderStrokeTable(strokes) {
+        el.strokeTableTitle.textContent = `ShuttleSet-3D Strokes (${strokes.length})`;
+        el.strokeTableBody.innerHTML = "";
+
+        if (!strokes.length) {
+          const tr = document.createElement("tr");
+          tr.innerHTML = `<td colspan="9" style="text-align:center; color:var(--text-2); padding:16px;">No matching ShuttleSet-3D stroke records loaded for this rally. Drop a ShuttleSet-3D JSON/JSONL file to inspect per-stroke 3D trajectories.</td>`;
+          el.strokeTableBody.appendChild(tr);
+          return;
+        }
+
+        strokes.forEach((st, idx) => {
+          const phys = st.shuttle_physics_3d || {};
+          const kin = st.player_kinematics_3d || {};
+          const qa = st.qa_flags || {};
+          const flagged = isStrokeFlagged(st);
+          const poseConf = kin.smpl_frame_ref && kin.smpl_frame_ref.pose_confidence != null
+            ? Number(kin.smpl_frame_ref.pose_confidence).toFixed(2)
+            : "—";
+
+          const tr = document.createElement("tr");
+          if (flagged) tr.classList.add("stroke-flagged");
+          if (idx === state.selectedStrokeIdx) tr.classList.add("stroke-selected");
+
+          const flagsHtml = (qa.flags && qa.flags.length)
+            ? qa.flags.map((f) => `<span class="flag-badge">${escapeHtml(f)}</span>`).join("")
+            : `<span class="ok-badge">${escapeHtml(qa.review_status || "ok")}</span>`;
+
+          tr.innerHTML = `
+            <td>${st.ball_round ?? idx + 1}</td>
+            <td>${escapeHtml(st.player_id || "—")}</td>
+            <td>${escapeHtml(st.stroke_type || "unknown")}</td>
+            <td>${st.frame_num ?? "—"} ${st.time_sec != null ? `(${Number(st.time_sec).toFixed(2)}s)` : ""}</td>
+            <td>${phys.init_speed_mps != null ? Number(phys.init_speed_mps).toFixed(1) : "—"}</td>
+            <td>${phys.launch_angle_deg != null ? Number(phys.launch_angle_deg).toFixed(1) : "—"}</td>
+            <td style="color:${(phys.drag_residual_m || 0) >= 0.35 ? "#fca5a5" : "inherit"}">${phys.drag_residual_m != null ? Number(phys.drag_residual_m).toFixed(3) : "—"}</td>
+            <td style="color:${poseConf !== "—" && Number(poseConf) < 0.5 ? "#fcd34d" : "inherit"}">${poseConf}</td>
+            <td>${flagsHtml}</td>
+          `;
+
+          tr.addEventListener("click", () => {
+            state.selectedStrokeIdx = state.selectedStrokeIdx === idx ? -1 : idx;
+            renderStrokeTable(strokes);
+            drawCourtCanvas(strokes);
+            drawSideCanvas(strokes);
+            if (state.selectedStrokeIdx >= 0 && st.time_sec != null && el.videoPlayer.src) {
+              el.videoPlayer.currentTime = Math.max(0, Number(st.time_sec));
+            }
+          });
+          el.strokeTableBody.appendChild(tr);
+        });
+      }
+
+      // =========================================================================
+      // 6. HTML5 Canvas 2D Plots (Court X-Y & Side Elevation Y-Z)
+      // =========================================================================
+      function prepCanvas(canvas) {
+        const rect = canvas.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        const w = Math.max(10, Math.floor(rect.width));
+        const h = Math.max(10, Math.floor(rect.height));
+        if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
+          canvas.width = Math.floor(w * dpr);
+          canvas.height = Math.floor(h * dpr);
+        }
+        const ctx = canvas.getContext("2d");
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+        return { ctx, w, h };
+      }
+
+      // Court geometry: X in [-3.05, 3.05] (singles ±2.59), Y in [-6.70, 6.70]
+      function drawCourtCanvas(strokes) {
+        const { ctx, w, h } = prepCanvas(el.courtCanvas);
+        const padX = 28;
+        const padY = 20;
+        // Draw court horizontally (Y along X-axis, X along Y-axis) so it fills the landscape panel cleanly!
+        const yMin = -7.35, yMax = 7.35;
+        const xMin = -3.55, xMax = 3.55;
+
+        const scale = Math.min((w - padX * 2) / (yMax - yMin), (h - padY * 2) / (xMax - xMin));
+        const cx = w / 2;
+        const cy = h / 2;
+        const toPx = (x, y) => [cx + y * scale, cy - x * scale];
+
+        // Court surface
+        const [tlX, tlY] = toPx(3.05, -6.70);
+        const [brX, brY] = toPx(-3.05, 6.70);
+        ctx.fillStyle = "#0e3b2c";
+        ctx.fillRect(tlX, tlY, brX - tlX, brY - tlY);
+
+        // Court lines
+        ctx.strokeStyle = "rgba(238, 243, 249, 0.85)";
+        ctx.lineWidth = 1.4;
+        const line = (x1, y1, x2, y2) => {
+          const [p1x, p1y] = toPx(x1, y1);
+          const [p2x, p2y] = toPx(x2, y2);
+          ctx.beginPath();
+          ctx.moveTo(p1x, p1y);
+          ctx.lineTo(p2x, p2y);
+          ctx.stroke();
+        };
+
+        // Doubles outer boundary
+        ctx.strokeRect(tlX, tlY, brX - tlX, brY - tlY);
+        // Singles sidelines (±2.59m)
+        line(2.59, -6.70, 2.59, 6.70);
+        line(-2.59, -6.70, -2.59, 6.70);
+        // Doubles long service lines (±5.94m)
+        line(-3.05, -5.94, 3.05, -5.94);
+        line(-3.05, 5.94, 3.05, 5.94);
+        // Short service lines (±1.98m)
+        line(-3.05, -1.98, 3.05, -1.98);
+        line(-3.05, 1.98, 3.05, 1.98);
+        // Center service lines
+        line(0, -6.70, 0, -1.98);
+        line(0, 1.98, 0, 6.70);
+
+        // Net (Y = 0)
+        ctx.save();
+        ctx.strokeStyle = "#f8fafc";
+        ctx.lineWidth = 2.4;
+        ctx.setLineDash([5, 4]);
+        line(-3.20, 0, 3.20, 0);
+        ctx.restore();
+
+        // Axis annotations
+        ctx.fillStyle = "rgba(169, 184, 204, 0.75)";
+        ctx.font = "11px ui-monospace, monospace";
+        ctx.textAlign = "center";
+        const [nearLblX, nearLblY] = toPx(-3.32, -3.5);
+        const [farLblX, farLblY] = toPx(-3.32, 3.5);
+        ctx.fillText("NEAR (Y < 0)", nearLblX, nearLblY + 8);
+        ctx.fillText("FAR (Y > 0)", farLblX, farLblY + 8);
+        ctx.fillText("NET (Y=0)", cx, tlY - 6);
+
+        if (!strokes.length) {
+          ctx.fillStyle = "rgba(169, 184, 204, 0.7)";
+          ctx.font = "12px sans-serif";
+          ctx.fillText("No ShuttleSet-3D trajectory loaded for this rally", cx, cy);
+          return;
+        }
+
+        // Draw each stroke vector & player CoM
+        strokes.forEach((st, idx) => {
+          const phys = st.shuttle_physics_3d || {};
+          const kin = st.player_kinematics_3d || {};
+          if (!phys.hit_pos_3d || !phys.landing_pos_3d) return;
+
+          const flagged = isStrokeFlagged(st);
+          const selected = idx === state.selectedStrokeIdx;
+          const [hx, hy] = toPx(phys.hit_pos_3d[0], phys.hit_pos_3d[1]);
+          const [lx, ly] = toPx(phys.landing_pos_3d[0], phys.landing_pos_3d[1]);
+
+          // Player CoM ring
+          if (kin.com_pos_3d) {
+            const [px, py] = toPx(kin.com_pos_3d[0], kin.com_pos_3d[1]);
+            ctx.beginPath();
+            ctx.arc(px, py, 5, 0, Math.PI * 2);
+            ctx.fillStyle = st.player_side === "near" ? "rgba(56, 189, 248, 0.25)" : "rgba(16, 185, 129, 0.25)";
+            ctx.fill();
+            ctx.strokeStyle = st.player_side === "near" ? "#38bdf8" : "#34d399";
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+          }
+
+          // Trajectory line
+          ctx.save();
+          const color = selected ? "#facc15" : flagged ? "#ef4444" : "#38bdf8";
+          ctx.strokeStyle = color;
+          ctx.lineWidth = selected ? 3.4 : flagged ? 2.8 : 1.9;
+          ctx.globalAlpha = state.selectedStrokeIdx >= 0 && !selected ? 0.35 : 0.95;
+
+          if (flagged) {
+            ctx.shadowColor = "rgba(239, 68, 68, 0.65)";
+            ctx.shadowBlur = 8;
+          }
+
+          ctx.beginPath();
+          ctx.moveTo(hx, hy);
+          ctx.lineTo(lx, ly);
+          ctx.stroke();
+
+          // Arrowhead near landing
+          const ang = Math.atan2(ly - hy, lx - hx);
+          const headLen = 8;
+          ctx.beginPath();
+          ctx.moveTo(lx, ly);
+          ctx.lineTo(lx - headLen * Math.cos(ang - 0.42), ly - headLen * Math.sin(ang - 0.42));
+          ctx.lineTo(lx - headLen * Math.cos(ang + 0.42), ly - headLen * Math.sin(ang + 0.42));
+          ctx.closePath();
+          ctx.fillStyle = color;
+          ctx.fill();
+
+          // Round number badge at hit point
+          ctx.shadowBlur = 0;
+          ctx.beginPath();
+          ctx.arc(hx, hy, 8.5, 0, Math.PI * 2);
+          ctx.fillStyle = flagged ? "#b91c1c" : selected ? "#ca8a04" : "#0369a1";
+          ctx.fill();
+          ctx.strokeStyle = "#ffffff";
+          ctx.lineWidth = 1;
+          ctx.stroke();
+
+          ctx.fillStyle = "#ffffff";
+          ctx.font = "bold 10px ui-monospace, monospace";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(String(st.ball_round ?? idx + 1), hx, hy + 0.5);
+          ctx.restore();
+        });
+      }
+
+      // Side-Elevation (Y-Z plane): Y in [-7.2, +7.2], Z in [0, 7.8]
+      function drawSideCanvas(strokes) {
+        const { ctx, w, h } = prepCanvas(el.sideCanvas);
+        const padL = 38, padR = 18, padT = 18, padB = 28;
+        const yMin = -7.2, yMax = 7.2;
+        const zMin = 0.0, zMax = 7.8;
+
+        const plotW = w - padL - padR;
+        const plotH = h - padT - padB;
+        const toPx = (y, z) => [
+          padL + ((y - yMin) / (yMax - yMin)) * plotW,
+          padT + (1 - (z - zMin) / (zMax - zMin)) * plotH
+        ];
+
+        // Grid lines
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.14)";
+        ctx.lineWidth = 1;
+        ctx.fillStyle = "rgba(148, 163, 184, 0.65)";
+        ctx.font = "10px ui-monospace, monospace";
+
+        for (let z = 0; z <= 7; z += 1) {
+          const [, py] = toPx(0, z);
+          ctx.beginPath();
+          ctx.moveTo(padL, py);
+          ctx.lineTo(w - padR, py);
+          ctx.stroke();
+          ctx.textAlign = "right";
+          ctx.textBaseline = "middle";
+          ctx.fillText(`${z}m`, padL - 6, py);
+        }
+
+        const yTicks = [-6.7, -4, -1.98, 0, 1.98, 4, 6.7];
+        for (const yt of yTicks) {
+          const [px] = toPx(yt, 0);
+          ctx.beginPath();
+          ctx.moveTo(px, padT);
+          ctx.lineTo(px, h - padB);
+          ctx.stroke();
+          ctx.textAlign = "center";
+          ctx.textBaseline = "top";
+          ctx.fillText(yt === 0 ? "NET" : `${yt}`, px, h - padB + 6);
+        }
+
+        // Court floor line (-6.70 to +6.70)
+        const [flX, flY] = toPx(-6.70, 0);
+        const [frX] = toPx(6.70, 0);
+        ctx.strokeStyle = "#10b981";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(flX, flY);
+        ctx.lineTo(frX, flY);
+        ctx.stroke();
+
+        // Net vertical post (Y=0, Z=0..1.55m)
+        const [nx, nBotY] = toPx(0, 0);
+        const [, nTopY] = toPx(0, 1.55);
+        ctx.strokeStyle = "#f8fafc";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(nx, nBotY);
+        ctx.lineTo(nx, nTopY);
+        ctx.stroke();
+
+        if (!strokes.length) {
+          ctx.fillStyle = "rgba(169, 184, 204, 0.7)";
+          ctx.font = "12px sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText("No ShuttleSet-3D elevation profile loaded", padL + plotW / 2, padT + plotH / 2);
+          return;
+        }
+
+        // Draw aerodynamic-shaped trajectory curve for each stroke
+        strokes.forEach((st, idx) => {
+          const phys = st.shuttle_physics_3d || {};
+          if (!phys.hit_pos_3d || !phys.landing_pos_3d) return;
+
+          const flagged = isStrokeFlagged(st);
+          const selected = idx === state.selectedStrokeIdx;
+          const y0 = phys.hit_pos_3d[1], z0 = Math.max(0, phys.hit_pos_3d[2]);
+          const y1 = phys.landing_pos_3d[1], z1 = Math.max(0, phys.landing_pos_3d[2]);
+          const apexZ = phys.apex_height_m != null ? Math.max(z0, z1, phys.apex_height_m) : Math.max(z0, z1) + 0.6;
+
+          // Asymmetric aerodynamic peak (shuttle decelerates due to drag, so peak shifts slightly toward landing)
+          const peakT = (phys.launch_angle_deg != null && phys.launch_angle_deg > 10) ? 0.56 : 0.45;
+          const ctrlY = y0 + (y1 - y0) * peakT;
+          // Quadratic Bezier peak height adjustment so curve actually reaches apexZ
+          const ctrlZ = Math.min(zMax - 0.1, 2 * apexZ - 0.5 * (z0 + z1));
+
+          const [p0x, p0y] = toPx(y0, z0);
+          const [pcx, pcy] = toPx(ctrlY, ctrlZ);
+          const [p1x, p1y] = toPx(y1, z1);
+
+          ctx.save();
+          const color = selected ? "#facc15" : flagged ? "#ef4444" : "#38bdf8";
+          ctx.strokeStyle = color;
+          ctx.lineWidth = selected ? 3.4 : flagged ? 2.7 : 1.8;
+          ctx.globalAlpha = state.selectedStrokeIdx >= 0 && !selected ? 0.30 : 0.95;
+
+          if (flagged) {
+            ctx.shadowColor = "rgba(239, 68, 68, 0.6)";
+            ctx.shadowBlur = 7;
+          }
+
+          ctx.beginPath();
+          ctx.moveTo(p0x, p0y);
+          ctx.quadraticCurveTo(pcx, pcy, p1x, p1y);
+          ctx.stroke();
+
+          // Start dot
+          ctx.shadowBlur = 0;
+          ctx.beginPath();
+          ctx.arc(p0x, p0y, 4, 0, Math.PI * 2);
+          ctx.fillStyle = color;
+          ctx.fill();
+
+          // Callout label for flagged or selected stroke
+          if (flagged || selected) {
+            const midX = 0.25 * p0x + 0.5 * pcx + 0.25 * p1x;
+            const midY = 0.25 * p0y + 0.5 * pcy + 0.25 * p1y;
+            const resTxt = phys.drag_residual_m != null ? ` Δ${Number(phys.drag_residual_m).toFixed(2)}m` : "";
+            const label = `#${st.ball_round ?? idx + 1} ${st.stroke_type || ""}${resTxt}`;
+            ctx.font = "bold 10px ui-monospace, monospace";
+            const tw = ctx.measureText(label).width + 8;
+            const bx = Math.max(padL + 2, Math.min(w - padR - tw - 2, midX - tw / 2));
+            const by = Math.max(padT + 2, midY - 18);
+            ctx.fillStyle = selected ? "rgba(202, 138, 4, 0.92)" : "rgba(185, 28, 28, 0.90)";
+            ctx.fillRect(bx, by, tw, 15);
+            ctx.fillStyle = "#ffffff";
+            ctx.textAlign = "left";
+            ctx.textBaseline = "middle";
+            ctx.fillText(label, bx + 4, by + 7.5);
+          }
+          ctx.restore();
+        });
+      }
+
+      function renderAll() {
+        renderProgress();
+        renderQueueList();
+        renderMain();
+      }
+
+      // =========================================================================
+      // 7. Decision Actions, Navigation & Export (fit_era_posteriors.py compatible)
+      // =========================================================================
+      function recordDecision(decisionType) {
+        const rally = getCurrentRally();
+        if (!rally) return;
+        const k = rallyKey(rally.match_id, rally.rally_id);
+        state.decisions[k] = {
+          decision: decisionType,
+          note: el.noteInput.value.trim(),
+          decided_at_utc: new Date().toISOString()
+        };
+        saveLocalDecisions();
+        renderProgress();
+        renderQueueList();
+        renderMain();
+
+        const label = decisionType === "approve" ? "Approved" : decisionType === "reject" ? "Rejected" : "Flagged for re-track";
+        showToast(`${label}: ${rally.match_id} · Rally ${rally.rally_id}`);
+
+        if (el.chkAutoAdvance.checked) {
+          navigate(1);
+        }
+      }
+
+      function saveNoteOnly() {
+        const rally = getCurrentRally();
+        if (!rally) return;
+        const k = rallyKey(rally.match_id, rally.rally_id);
+        const existing = state.decisions[k] || {};
+        state.decisions[k] = {
+          decision: existing.decision || null,
+          note: el.noteInput.value.trim(),
+          decided_at_utc: existing.decided_at_utc || new Date().toISOString()
+        };
+        saveLocalDecisions();
+      }
+
+      function navigate(delta) {
+        const list = getFilteredRallies();
+        if (!list.length) return;
+        const idx = list.findIndex((r) => rallyKey(r.match_id, r.rally_id) === state.currentKey);
+        let nextIdx = idx < 0 ? 0 : idx + delta;
+        if (nextIdx < 0) nextIdx = 0;
+        if (nextIdx >= list.length) nextIdx = list.length - 1;
+        state.currentKey = rallyKey(list[nextIdx].match_id, list[nextIdx].rally_id);
+        state.selectedStrokeIdx = -1;
+        renderQueueList();
+        renderMain();
+      }
+
+      function buildExportPayload() {
+        let approved = 0, rejected = 0, retrack = 0, pending = 0;
+        const decisionsOut = [];
+
+        for (const r of state.rallies) {
+          const k = rallyKey(r.match_id, r.rally_id);
+          const rec = state.decisions[k];
+          const dec = rec && rec.decision ? rec.decision : null;
+          if (!dec) {
+            pending++;
+            continue;
+          }
+          if (dec === "approve") approved++;
+          else if (dec === "reject") rejected++;
+          else if (dec === "retrack") retrack++;
+
+          const strokes = getStrokesForRally(r);
+          const setId = strokes.length && strokes[0].set_id != null ? strokes[0].set_id : null;
+
+          // Map to shuttleset_3d_schema.json qa_flags.review_status & fit_era_posteriors.py flags
+          const reviewStatus =
+            dec === "approve" ? "human_verified" :
+            dec === "reject"  ? "rejected" :
+            "needs_review";
+
+          const qaFlagToAdd =
+            dec === "approve" ? "verified_by_human" :
+            dec === "reject"  ? "excluded_from_training" :
+            null;
+
+          decisionsOut.push({
+            match_id: r.match_id,
+            rally_id: String(r.rally_id),
+            set_id: setId,
+            source_file: r.source_file || null,
+            decision: dec,
+            review_status: reviewStatus,
+            include_in_training: dec === "approve",
+            retrack_requested: dec === "retrack",
+            qa_flag_to_add: qaFlagToAdd,
+            composite_anomaly_score: r.composite_anomaly_score ?? null,
+            flag_reasons: r.flag_reasons || [],
+            note: (rec && rec.note) ? rec.note : null,
+            decided_at_utc: (rec && rec.decided_at_utc) ? rec.decided_at_utc : new Date().toISOString()
+          });
+        }
+
+        return {
+          schema_version: "1.0.0",
+          exported_at_utc: new Date().toISOString(),
+          source_queue_file: state.sourceName,
+          summary: {
+            total_in_queue: state.rallies.length,
+            reviewed: approved + rejected + retrack,
+            approved,
+            rejected,
+            retrack,
+            pending
+          },
+          decisions: decisionsOut
+        };
+      }
+
+      function exportDecisionsJson() {
+        const payload = buildExportPayload();
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "qa_decisions.json";
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToast(`Exported qa_decisions.json (${payload.summary.reviewed}/${payload.summary.total_in_queue} reviewed)`);
+      }
+
+      // =========================================================================
+      // 8. Event Listeners & 1-Key Keyboard Shortcuts
+      // =========================================================================
+      el.btnApprove.addEventListener("click", () => recordDecision("approve"));
+      el.btnReject.addEventListener("click", () => recordDecision("reject"));
+      el.btnRetrack.addEventListener("click", () => recordDecision("retrack"));
+      el.btnPrev.addEventListener("click", () => navigate(-1));
+      el.btnNext.addEventListener("click", () => navigate(1));
+      el.btnExport.addEventListener("click", exportDecisionsJson);
+
+      el.noteInput.addEventListener("input", saveNoteOnly);
+      el.noteInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === "Escape") {
+          e.preventDefault();
+          saveNoteOnly();
+          el.noteInput.blur();
+          showToast("Note saved");
+        }
+      });
+
+      document.querySelectorAll(".filter-tab").forEach((tab) => {
+        tab.addEventListener("click", () => {
+          document.querySelectorAll(".filter-tab").forEach((t) => t.classList.remove("active"));
+          tab.classList.add("active");
+          state.filter = tab.dataset.filter;
+          renderQueueList();
+        });
+      });
+
+      // File pickers
+      el.btnLoadQueue.addEventListener("click", () => el.queueFileInput.click());
+      el.btnLoadStrokes.addEventListener("click", () => el.strokesFileInput.click());
+      el.btnLoadVideo.addEventListener("click", () => el.videoFileInput.click());
+
+      el.queueFileInput.addEventListener("change", (e) => {
+        handleDroppedOrPickedFile(e.target.files[0], "queue");
+        e.target.value = "";
+      });
+      el.strokesFileInput.addEventListener("change", (e) => {
+        handleDroppedOrPickedFile(e.target.files[0], "strokes");
+        e.target.value = "";
+      });
+      el.videoFileInput.addEventListener("change", (e) => {
+        handleDroppedOrPickedFile(e.target.files[0], "video");
+        e.target.value = "";
+      });
+
+      el.btnResetSample.addEventListener("click", () => {
+        state.strokesByKey = indexStrokes(SAMPLE_STROKES);
+        loadQueueData(SAMPLE_QUEUE, "sample_qa_queue.json");
+        showToast("Loaded built-in 5-rally sample queue");
+      });
+
+      // Video controls
+      el.btnCloseVideo.addEventListener("click", () => el.videoPanel.classList.remove("visible"));
+      document.querySelectorAll("[data-rate]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          el.videoPlayer.playbackRate = Number(btn.dataset.rate);
+        });
+      });
+      el.btnStepBack.addEventListener("click", () => {
+        el.videoPlayer.pause();
+        el.videoPlayer.currentTime = Math.max(0, el.videoPlayer.currentTime - 1 / 30);
+      });
+      el.btnStepFwd.addEventListener("click", () => {
+        el.videoPlayer.pause();
+        el.videoPlayer.currentTime = el.videoPlayer.currentTime + 1 / 30;
+      });
+      el.videoPlayer.addEventListener("timeupdate", () => {
+        el.videoTimeInfo.textContent = `${el.videoPlayer.currentTime.toFixed(2)}s`;
+      });
+
+      // Global Drag & Drop
+      let dragDepth = 0;
+      window.addEventListener("dragenter", (e) => {
+        e.preventDefault();
+        dragDepth++;
+        el.dropOverlay.classList.add("active");
+      });
+      window.addEventListener("dragover", (e) => e.preventDefault());
+      window.addEventListener("dragleave", () => {
+        dragDepth = Math.max(0, dragDepth - 1);
+        if (dragDepth === 0) el.dropOverlay.classList.remove("active");
+      });
+      window.addEventListener("drop", (e) => {
+        e.preventDefault();
+        dragDepth = 0;
+        el.dropOverlay.classList.remove("active");
+        const files = Array.from(e.dataTransfer.files || []);
+        files.forEach((f) => handleDroppedOrPickedFile(f, null));
+      });
+
+      // 1-Key Keyboard Shortcuts
+      window.addEventListener("keydown", (e) => {
+        const activeTag = document.activeElement ? document.activeElement.tagName : "";
+        if (activeTag === "INPUT" || activeTag === "TEXTAREA") return;
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+        const key = e.key.toLowerCase();
+        if (key === "a") {
+          e.preventDefault();
+          recordDecision("approve");
+        } else if (key === "r") {
+          e.preventDefault();
+          recordDecision("reject");
+        } else if (key === "f") {
+          e.preventDefault();
+          recordDecision("retrack");
+        } else if (key === "n" || e.key === "ArrowRight") {
+          e.preventDefault();
+          navigate(1);
+        } else if (key === "p" || e.key === "ArrowLeft") {
+          e.preventDefault();
+          navigate(-1);
+        } else if (key === "/") {
+          e.preventDefault();
+          el.noteInput.focus();
+        }
+      });
+
+      window.addEventListener("resize", () => {
+        const rally = getCurrentRally();
+        if (!rally) return;
+        const strokes = getStrokesForRally(rally);
+        drawCourtCanvas(strokes);
+        drawSideCanvas(strokes);
+      });
+
+      // =========================================================================
+      // 9. Init
+      // =========================================================================
+      loadLocalDecisions();
+      state.strokesByKey = indexStrokes(SAMPLE_STROKES);
+      loadQueueData(SAMPLE_QUEUE, "sample_qa_queue.json");
+    })();
+  </script>
+</body>
+</html>
