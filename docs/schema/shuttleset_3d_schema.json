@@ -1,0 +1,449 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dexia2/badminton-analysis/blob/main/docs/schema/shuttleset_3d_schema.json",
+  "title": "ShuttleSet 3D Extended Stroke Record Schema",
+  "description": "ShuttleSet / ShuttleSet22 のストローク単位レコードを拡張し、3D シャトル物理（shuttle_physics_3d）、3D 選手キネマティクス（player_kinematics_3d）、時代タグ（era_tags）、Active-Learning QA フラグ（qa_flags）を統一表現する JSON Schema（Draft 2020-12）。座標系はシングルスコート中心を原点 (0, 0, 0) とする右手系メートル座標（X: コート幅方向 [-2.59, +2.59]、Y: コート長方向 [-6.70, +6.70]、Z: 鉛直上向き [0, +∞)）を標準とする。",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "match_id",
+    "set_id",
+    "rally_id",
+    "ball_round",
+    "frame_num",
+    "player_id",
+    "stroke_type",
+    "shuttle_physics_3d",
+    "player_kinematics_3d",
+    "era_tags",
+    "qa_flags"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "vec3_m": {
+      "type": "array",
+      "description": "コート座標系における 3 次元位置ベクトル [x, y, z]（単位: m）。",
+      "prefixItems": [
+        { "type": "number", "description": "X 座標（コート幅方向, m）" },
+        { "type": "number", "description": "Y 座標（コート長方向, m）" },
+        { "type": "number", "minimum": -0.5, "description": "Z 座標（コート面からの高さ, m）" }
+      ],
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "vec3_mps": {
+      "type": "array",
+      "description": "コート座標系における 3 次元速度ベクトル [vx, vy, vz]（単位: m/s）。",
+      "prefixItems": [
+        { "type": "number", "description": "X 方向速度 (m/s)" },
+        { "type": "number", "description": "Y 方向速度 (m/s)" },
+        { "type": "number", "description": "Z 方向速度 (m/s)" }
+      ],
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "vec2_px": {
+      "type": "array",
+      "description": "映像フレーム上の 2D ピクセル座標 [u, v]（ShuttleSet 互換用）。",
+      "prefixItems": [
+        { "type": "number", "minimum": 0 },
+        { "type": "number", "minimum": 0 }
+      ],
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "stroke_type_enum": {
+      "type": "string",
+      "description": "ShuttleSet / ShuttleSet22 準拠の標準打球種別（18 クラス + 拡張用 unknown）。",
+      "enum": [
+        "short_service",
+        "long_service",
+        "clear",
+        "smash",
+        "drop",
+        "net_shot",
+        "lob",
+        "drive",
+        "push",
+        "rush",
+        "defensive_return_lob",
+        "defensive_return_drive",
+        "cross_court_net_shot",
+        "wrist_smash",
+        "passive_drop",
+        "return_net",
+        "block",
+        "unknown"
+      ]
+    },
+    "smpl_frame_reference": {
+      "type": "object",
+      "description": "外部に永続化された SMPL / SMPL-X 3D 人体メッシュフレームへの参照情報。",
+      "required": ["archive_uri", "frame_idx", "person_track_id"],
+      "additionalProperties": false,
+      "properties": {
+        "archive_uri": {
+          "type": "string",
+          "description": "SMPL パラメータ配列（NPZ / Parquet 等）の相対パスまたは URI（例: smpl/2012_olympics_ms_f/rally_014.npz）。"
+        },
+        "frame_idx": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "アーカイブ内のフレームインデックス。"
+        },
+        "person_track_id": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "マルチパーソン追跡における選手トラック ID。"
+        },
+        "model_family": {
+          "type": "string",
+          "enum": ["SMPL", "SMPL-X", "SMPL-H"],
+          "default": "SMPL",
+          "description": "使用した人体パラメトリックモデル種別。"
+        },
+        "estimator": {
+          "type": "string",
+          "description": "3D メッシュ推定モデル名およびバージョン（例: 4DHumans-HMR2.0, WHAM-v1）。"
+        },
+        "pose_confidence": {
+          "type": ["number", "null"],
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "description": "当該フレームにおける 3D 姿勢推定の総合信頼度スコア。"
+        }
+      }
+    },
+    "shuttle_physics_3d": {
+      "type": "object",
+      "description": "単眼映像からの 3D シャトル軌道復元および空気抵抗フィッティングによる物理量。",
+      "required": [
+        "hit_pos_3d",
+        "landing_pos_3d",
+        "init_vel_3d",
+        "launch_angle_deg",
+        "drag_residual_m"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "hit_pos_3d": {
+          "oneOf": [{ "$ref": "#/$defs/vec3_m" }, { "type": "null" }],
+          "description": "打球インパクト瞬間の 3D 位置 [x, y, z] (m)。推定不能時は null。"
+        },
+        "landing_pos_3d": {
+          "oneOf": [{ "$ref": "#/$defs/vec3_m" }, { "type": "null" }],
+          "description": "シャトルの着地（または次打球・ネット接触）予測 3D 位置 [x, y, z] (m)。"
+        },
+        "init_vel_3d": {
+          "oneOf": [{ "$ref": "#/$defs/vec3_mps" }, { "type": "null" }],
+          "description": "インパクト直後のシャトル初速度ベクトル [vx, vy, vz] (m/s)。"
+        },
+        "init_speed_mps": {
+          "type": ["number", "null"],
+          "minimum": 0.0,
+          "maximum": 160.0,
+          "description": "初速度スカラー ||init_vel_3d|| (m/s)。参考値として保持可能。"
+        },
+        "launch_angle_deg": {
+          "type": ["number", "null"],
+          "minimum": -90.0,
+          "maximum": 90.0,
+          "description": "水平面に対するシャトルの打出し仰角（度）。正は上向き、負はスマッシュ等の下向き。"
+        },
+        "drag_residual_m": {
+          "type": ["number", "null"],
+          "minimum": 0.0,
+          "description": "空気抵抗弾道モデルと 2D/3D 観測点の再投影・空間フィッティング残差 RMSE (m)。Active-Learning 異常検知の主要指標。"
+        },
+        "apex_height_m": {
+          "type": ["number", "null"],
+          "minimum": 0.0,
+          "description": "当該ショット軌道の最高到達点 Z 座標 (m)。"
+        },
+        "flight_duration_ms": {
+          "type": ["number", "null"],
+          "minimum": 0.0,
+          "description": "インパクトから次打球または着地までの飛行時間 (ms)。"
+        },
+        "drag_length_m": {
+          "type": ["number", "null"],
+          "minimum": 1.0,
+          "maximum": 10.0,
+          "description": "フィッティングに使用したシャトルの特性抗力長 L_d (m)（標準的な水鳥シャトルで約 4.5–4.9 m）。"
+        }
+      }
+    },
+    "player_kinematics_3d": {
+      "type": "object",
+      "description": "打球者の 3D 姿勢参照およびバイオメカニクス指標。",
+      "required": [
+        "smpl_frame_ref",
+        "com_pos_3d",
+        "split_step_offset_ms",
+        "hold_duration_ms",
+        "balance_score"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "smpl_frame_ref": {
+          "oneOf": [{ "$ref": "#/$defs/smpl_frame_reference" }, { "type": "null" }],
+          "description": "インパクト瞬間（またはスイング代表フレーム）の SMPL 3D メッシュ参照。"
+        },
+        "com_pos_3d": {
+          "oneOf": [{ "$ref": "#/$defs/vec3_m" }, { "type": "null" }],
+          "description": "打球瞬間における選手の身体重心（Center of Mass）3D 位置 [x, y, z] (m)。"
+        },
+        "opponent_com_pos_3d": {
+          "oneOf": [{ "$ref": "#/$defs/vec3_m" }, { "type": "null" }],
+          "description": "同一フレームにおける相手選手の身体重心 3D 位置 [x, y, z] (m)。"
+        },
+        "split_step_offset_ms": {
+          "type": ["number", "null"],
+          "minimum": -1000.0,
+          "maximum": 1000.0,
+          "description": "相手打球インパクト時刻を 0 ms としたときの自選手スプリットステップ接地時刻のオフセット (ms)。負は先行、正は遅延。"
+        },
+        "hold_duration_ms": {
+          "type": ["number", "null"],
+          "minimum": 0.0,
+          "maximum": 1500.0,
+          "description": "テイクバック完了（打球姿勢確定）から実際のシャトルインパクトまでのタメ時間（Hold / Deception 指標, ms）。"
+        },
+        "balance_score": {
+          "type": ["number", "null"],
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "description": "インパクト時の姿勢安定性・体幹バランス指標（0.0 = 完全な崩れ・飛びつき、1.0 = 理想的な安定姿勢）。支持基底面と重心投影点および体幹角速度から算出。"
+        },
+        "is_jump_stroke": {
+          "type": ["boolean", "null"],
+          "description": "インパクト時に両足がコートから離れているか（ジャンピングスマッシュ・跳びつき等）。"
+        }
+      }
+    },
+    "era_tag_enum": {
+      "type": "string",
+      "description": "試合年代・選手キャリア期・ルール環境・映像品質を表す構造化タグ。",
+      "enum": [
+        "lin_dan_prime_2008_2013",
+        "lin_dan_late_2014_2019",
+        "wang_shixian_career_2010_2016",
+        "modern_bwf_2018_2022",
+        "modern_bwf_2023_plus",
+        "pre_115cm_service_rule",
+        "post_115cm_service_rule",
+        "sd_480p_broadcast",
+        "hd_720p_broadcast",
+        "fhd_1080p_broadcast",
+        "fps_25_or_30",
+        "fps_50_or_60",
+        "bwf_standard_high_back_cam",
+        "non_standard_camera_angle"
+      ]
+    },
+    "qa_flag_code": {
+      "type": "string",
+      "description": "Active-Learning Anomaly QA によって自動または手動付与される品質・異常フラグ。",
+      "enum": [
+        "high_drag_residual",
+        "shuttle_occluded",
+        "shuttle_track_interpolated",
+        "hit_frame_uncertain",
+        "low_smpl_confidence",
+        "player_id_swap_suspected",
+        "homography_drift",
+        "stroke_type_high_entropy",
+        "motion_blur_severe",
+        "camera_cut_mid_rally",
+        "verified_by_human",
+        "corrected_by_human",
+        "excluded_from_training"
+      ]
+    }
+  },
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0.0",
+      "description": "本スキーマのセマンティックバージョン。"
+    },
+    "source_dataset": {
+      "type": "string",
+      "enum": [
+        "shuttleset",
+        "shuttleset22",
+        "badmintondb",
+        "custom_lin_dan",
+        "custom_wang_shixian",
+        "custom_other"
+      ],
+      "description": "元データの由来ソース。"
+    },
+    "match_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "試合の一意識別子（例: 2012_london_olympics_ms_final_ld_lcw）。"
+    },
+    "video_id": {
+      "type": ["string", "null"],
+      "description": "参照映像の識別子（YouTube ID やローカルカタログ ID。映像本体は格納しない）。"
+    },
+    "set_id": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3,
+      "description": "ゲーム（セット）番号（1–3）。"
+    },
+    "rally_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "セット内のラリー連番（1 始まり）。"
+    },
+    "ball_round": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "ラリー内の打球順序（サーブ = 1）。ShuttleSet の ball_round 互換。"
+    },
+    "frame_num": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "打球インパクトに対応する動画フレーム番号。"
+    },
+    "time_sec": {
+      "type": ["number", "null"],
+      "minimum": 0.0,
+      "description": "動画開始からの経過秒数。"
+    },
+    "player_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "打球選手の正規化 ID（例: lin_dan, wang_shixian, lee_chong_wei）。"
+    },
+    "opponent_id": {
+      "type": ["string", "null"],
+      "description": "相手選手の正規化 ID。"
+    },
+    "player_side": {
+      "type": ["string", "null"],
+      "enum": ["near", "far", null],
+      "description": "カメラ視点における打球選手のコート側（near = 手前, far = 奥）。"
+    },
+    "roundscore_a": {
+      "type": ["integer", "null"],
+      "minimum": 0,
+      "maximum": 30,
+      "description": "ラリー開始時点の選手 A スコア（ShuttleSet 互換）。"
+    },
+    "roundscore_b": {
+      "type": ["integer", "null"],
+      "minimum": 0,
+      "maximum": 30,
+      "description": "ラリー開始時点の選手 B スコア（ShuttleSet 互換）。"
+    },
+    "stroke_type": {
+      "$ref": "#/$defs/stroke_type_enum"
+    },
+    "stroke_type_confidence": {
+      "type": ["number", "null"],
+      "minimum": 0.0,
+      "maximum": 1.0,
+      "description": "BST 等の自動分類器による打球種別の確信度。人手アノテーション時は 1.0。"
+    },
+    "aroundhead": {
+      "type": ["boolean", "null"],
+      "description": "ラウンド・ザ・ヘッド（頭上回り込み）打球か否か（ShuttleSet 互換）。"
+    },
+    "backhand": {
+      "type": ["boolean", "null"],
+      "description": "バックハンド打球か否か（ShuttleSet 互換）。"
+    },
+    "hit_height": {
+      "type": ["integer", "null"],
+      "enum": [1, 2, null],
+      "description": "ShuttleSet 互換の離散打点高さ区分（1: 高打点 / ネット上、2: 低打点 / ネット下）。"
+    },
+    "hit_area": {
+      "type": ["integer", "null"],
+      "minimum": 1,
+      "maximum": 16,
+      "description": "ShuttleSet 準拠の離散コートグリッド ID（打球位置）。"
+    },
+    "landing_area": {
+      "type": ["integer", "null"],
+      "minimum": 1,
+      "maximum": 16,
+      "description": "ShuttleSet 準拠の離散コートグリッド ID（着地位置）。"
+    },
+    "hit_pos_2d_px": {
+      "oneOf": [{ "$ref": "#/$defs/vec2_px" }, { "type": "null" }],
+      "description": "元映像フレーム上の打球 2D ピクセル座標 [u, v]。"
+    },
+    "landing_pos_2d_px": {
+      "oneOf": [{ "$ref": "#/$defs/vec2_px" }, { "type": "null" }],
+      "description": "元映像フレーム上の着地 2D ピクセル座標 [u, v]。"
+    },
+    "getpoint_player": {
+      "type": ["string", "null"],
+      "description": "ラリー最終打球時に得点した選手 ID（途中打球は null）。"
+    },
+    "lose_reason": {
+      "type": ["string", "null"],
+      "enum": [
+        "in_court_winner",
+        "out_of_bounds",
+        "net_fault",
+        "miss_hit",
+        "opponent_forced_error",
+        "other",
+        null
+      ],
+      "description": "ラリー終了理由（途中打球は null）。"
+    },
+    "shuttle_physics_3d": {
+      "$ref": "#/$defs/shuttle_physics_3d"
+    },
+    "player_kinematics_3d": {
+      "$ref": "#/$defs/player_kinematics_3d"
+    },
+    "era_tags": {
+      "type": "array",
+      "description": "試合年代・選手キャリア期・ルール・映像品質を示す重複なしタグ配列。",
+      "items": {
+        "$ref": "#/$defs/era_tag_enum"
+      },
+      "uniqueItems": true,
+      "minItems": 1
+    },
+    "qa_flags": {
+      "type": "object",
+      "description": "Active-Learning Anomaly QA 用の品質ステータスおよび異常フラグ。",
+      "required": ["review_status", "anomaly_score", "flags"],
+      "additionalProperties": false,
+      "properties": {
+        "review_status": {
+          "type": "string",
+          "enum": ["auto_accepted", "needs_review", "human_verified", "rejected"],
+          "description": "当該ストロークレコードの QA 状態。"
+        },
+        "anomaly_score": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "description": "物理残差・姿勢信頼度・分類エントロピーを統合した異常度スコア（高いほど優先レビュー対象）。"
+        },
+        "flags": {
+          "type": "array",
+          "description": "検出された異常・検証フラグの一覧。",
+          "items": {
+            "$ref": "#/$defs/qa_flag_code"
+          },
+          "uniqueItems": true
+        },
+        "reviewer_note": {
+          "type": ["string", "null"],
+          "description": "人手レビュー時の補足メモ（任意）。"
+        }
+      }
+    }
+  }
+}
