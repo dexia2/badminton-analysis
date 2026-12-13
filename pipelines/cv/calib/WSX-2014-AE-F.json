@@ -95,5 +95,9 @@
       "height_m": 1.73
     }
   ],
-  "notes": "Wang Shixian in red ('WANG S.X CHINA' on the back), Li Xuerui in light blue. torso_lab_ref: OpenCV 8-bit Lab medians of YOLOv8-Pose torso polygons (rally_0010, main view)."
+  "notes": "Wang Shixian in red ('WANG S.X CHINA' on the back), Li Xuerui in light blue. torso_lab_ref: OpenCV 8-bit Lab medians of YOLOv8-Pose torso polygons (rally_0010, main view).",
+  "calib_reference": {
+    "clip": "clips/rally_0010.mp4",
+    "frame": 75
+  }
 }

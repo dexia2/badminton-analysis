@@ -145,6 +145,16 @@ python3 pipelines/cv/scripts/build_colab_bundle.py --video work/raw_videos/LD_20
 
 Colab から戻った TrackNetV3 の CSV（`colab_outputs/<match_id>/tracknet/*.csv`）を `work/colab_outputs/<match_id>/` に置いて実行します（要 `opencv-python`, `scipy`, `ultralytics`）。
 
+**ワンコマンド（推奨）**: 校正（未作成時のみ）→ 選手検出（未処理クリップのみ）→ 3D 復元 → スキーマ検証 → QA キューまで一括・再開可能。
+
+```bash
+python3 pipelines/cv/scripts/run_stage4_match.py --match-id LD_2012_OG_F --workers 8
+python3 pipelines/cv/scripts/run_stage4_match.py --match-id WSX-2014-AE-F --workers 8
+# -> work/stage4/<match_id>/out/{shuttleset_3d.jsonl, qa_queue.json, replay_<match_id>.json, stage4_run_summary.json}
+```
+
+個別ステップ:
+
 ```bash
 # 1) 試合ごとに 1 回: カメラ校正（手動ランドマーク 8 点 → 白線で精密化）＋確認用オーバーレイ
 python3 pipelines/cv/scripts/court_calibration.py --video work/colab_bundle/LD_2012_OG_F/clips/rally_0001.mp4 --frame 0 \
@@ -235,6 +245,7 @@ badminton-analysis/
 │   │       ├── court_calibration.py           # コートランドマーク + 白線精密化による放送カメラ校正（K, R, t）
 │   │       ├── detect_players_yolo.py         # YOLOv8-Pose 選手検出・コート平面位置・主画角スコア
 │   │       ├── reconstruct_3d_from_tracknet.py # Stage 4: 打点 DP + 空力 ODE フィットで ShuttleSet-3D 出力
+│   │       ├── run_stage4_match.py            # Stage 4 試合一括実行（校正→選手→3D→検証→QA）
 │   │       ├── ingest_and_filter.py           # 放送映像取得・解像度/FPS フィルタ
 │   │       ├── qa_anomaly_flagger.py          # ラリー異常スコア算出・QA キュー生成
 │   │       ├── rally_segmenter.py             # 固定カメラ判定・ラリー区間自動分割
