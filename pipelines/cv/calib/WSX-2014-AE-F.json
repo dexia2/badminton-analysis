@@ -1,0 +1,99 @@
+{
+  "match_id": "WSX-2014-AE-F",
+  "reference": "colab_bundle/WSX-2014-AE-F/clips/rally_0010.mp4 at 3.0 s (main high-back camera)",
+  "image_size": [
+    1280,
+    720
+  ],
+  "points": [
+    {
+      "name": "doubles_far_left",
+      "uv": [
+        397,
+        396
+      ]
+    },
+    {
+      "name": "doubles_far_right",
+      "uv": [
+        871,
+        398
+      ]
+    },
+    {
+      "name": "doubles_near_left",
+      "uv": [
+        267,
+        689
+      ]
+    },
+    {
+      "name": "doubles_near_right",
+      "uv": [
+        1006,
+        689
+      ]
+    },
+    {
+      "name": "post_top_left",
+      "uv": [
+        347,
+        365
+      ]
+    },
+    {
+      "name": "post_top_right",
+      "uv": [
+        927,
+        367
+      ]
+    },
+    {
+      "name": "post_base_left",
+      "uv": [
+        348,
+        506
+      ]
+    },
+    {
+      "name": "post_base_right",
+      "uv": [
+        928,
+        507
+      ]
+    }
+  ],
+  "source_dataset": "custom_wang_shixian",
+  "era_tags": [
+    "wang_shixian_career_2010_2016",
+    "pre_115cm_service_rule",
+    "hd_720p_broadcast",
+    "fps_25_or_30",
+    "bwf_standard_high_back_cam"
+  ],
+  "players": [
+    {
+      "player_id": "wang_shixian",
+      "jersey": "red",
+      "torso_lab_ref": [
+        96,
+        169,
+        159
+      ],
+      "handedness": "right",
+      "height_m": 1.68
+    },
+    {
+      "player_id": "li_xuerui",
+      "jersey": "light_blue",
+      "torso_lab_ref": [
+        81,
+        117,
+        115
+      ],
+      "handedness": "right",
+      "height_m": 1.73
+    }
+  ],
+  "notes": "Wang Shixian in red ('WANG S.X CHINA' on the back), Li Xuerui in light blue. torso_lab_ref: OpenCV 8-bit Lab medians of YOLOv8-Pose torso polygons (rally_0010, main view)."
+}

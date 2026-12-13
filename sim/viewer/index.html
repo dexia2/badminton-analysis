@@ -2327,6 +2327,15 @@
     const embeddedJson = JSON.parse(document.getElementById('embedded-sample').textContent);
     loadReplay(embeddedJson, 'Showcase', { isShowcase: true });
 
+    // Optional: ?replay=<url> loads a replay JSON (e.g. Stage 4 replay_<match_id>.json) over HTTP.
+    const replayUrl = new URLSearchParams(window.location.search).get('replay');
+    if (replayUrl) {
+      fetch(replayUrl)
+        .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+        .then((data) => loadReplay(data, replayUrl.split('/').pop()))
+        .catch((err) => console.error('[viewer] failed to load ?replay=', replayUrl, err));
+    }
+
     let lastTs = performance.now();
     let endPauseAcc = 0;
 
