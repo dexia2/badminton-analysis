@@ -142,6 +142,8 @@ class SourceIndex:
             try:
                 d = json.loads(info.read_text(encoding="utf-8"))
                 url = d.get("webpage_url") or ""
+                if d.get("transcription"):  # e.g. Bilibili audio transcribed with mlx-whisper
+                    return f"{d.get('title', vid)} ({d.get('channel') or d.get('uploader') or '?'}, {url}; {d['transcription']})"
                 lang = path.suffixes[-2].lstrip(".") if len(path.suffixes) >= 2 else ""
                 auto = " 自動字幕" if lang and lang not in (d.get("subtitles") or {}) else " 字幕"
                 return f"{d.get('title', vid)} ({d.get('channel') or d.get('uploader') or '?'}, {url};{auto}[{lang}])"
