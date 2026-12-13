@@ -1,0 +1,18 @@
+{
+  "description": "Step 2 追加クエリ: 林丹・王適嫻の技術解説／戦術分析動画（字幕付き解説が多いもの）",
+  "queries": [
+    {"id": "TQ_LD_tech_zh", "query": "林丹 技术分析 讲解"},
+    {"id": "TQ_LD_footwork_zh", "query": "林丹 步法 解析"},
+    {"id": "TQ_LD_net_zh", "query": "林丹 网前 技术 教学"},
+    {"id": "TQ_LD_smash_zh", "query": "林丹 杀球 慢动作 分析"},
+    {"id": "TQ_LD_tactics_zh", "query": "林丹 李宗伟 战术分析"},
+    {"id": "TQ_LD_tech_en", "query": "Lin Dan technique analysis", "platform": "youtube"},
+    {"id": "TQ_LD_footwork_en", "query": "Lin Dan footwork analysis slow motion", "platform": "youtube"},
+    {"id": "TQ_LD_tactics_en", "query": "Lin Dan tactics breakdown", "platform": "youtube"},
+    {"id": "TQ_LD_ja", "query": "林丹 解説 バドミントン", "platform": "youtube"},
+    {"id": "TQ_WSX_tech_zh", "query": "王适娴 技术分析"},
+    {"id": "TQ_WSX_net_zh", "query": "王适娴 网前 技术"},
+    {"id": "TQ_WSX_tech_en", "query": "Wang Shixian badminton technique analysis", "platform": "youtube"},
+    {"id": "TQ_WSX_ja", "query": "王適嫻 バドミントン 解説", "platform": "youtube"}
+  ]
+}

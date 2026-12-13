@@ -1,0 +1,14 @@
+# Local working area: large videos, frames, raw subtitles, temp files (never commit)
+work/
+data/raw_videos/
+*.mp4
+*.mkv
+*.webm
+*.m4a
+*.part
+*.ytdl
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
+work_pilot/

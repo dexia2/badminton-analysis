@@ -52,6 +52,8 @@ class FrameSignal:
     camera_motion: float
     court_visibility: float
     rally_activity: float
+    # Optional 32x18 grayscale thumbnail (0..1) used to identify the main broadcast view.
+    view_sig: list[float] | None = None
 
 
 @dataclass
@@ -169,11 +171,14 @@ def extract_video_signals(
         while True:
             if max_frames > 0 and frame_idx >= max_frames:
                 break
-            ret, frame = cap.read()
-            if not ret:
+            # grab() for every frame keeps decoder state; retrieve() (BGR conversion) only on samples.
+            if not cap.grab():
                 break
 
             if frame_idx % step == 0:
+                ret, frame = cap.retrieve()
+                if not ret:
+                    break
                 small = cv2.resize(frame, (320, 180), interpolation=cv2.INTER_AREA)
                 gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
                 hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
@@ -200,6 +205,8 @@ def extract_video_signals(
                     rally_activity = max(0.0, float(np.mean(roi_diff)) / 255.0 - 0.5 * camera_motion)
 
                 court_vis = _estimate_court_visibility(small, cv2, np)
+                thumb = cv2.resize(gray, (32, 18), interpolation=cv2.INTER_AREA)
+                view_sig = [round(float(v) / 255.0, 3) for v in thumb.flatten()]
                 signals.append(
                     FrameSignal(
                         frame_idx=frame_idx,
@@ -208,6 +215,7 @@ def extract_video_signals(
                         camera_motion=round(camera_motion, 4),
                         court_visibility=court_vis,
                         rally_activity=round(rally_activity, 4),
+                        view_sig=view_sig,
                     )
                 )
                 prev_gray = gray
@@ -369,6 +377,64 @@ def generate_metadata_only_rallies(
     return video_meta, [segment], rallies
 
 
+def _sig_dist(a: list[float], b: list[float]) -> float:
+    return sum(abs(x - y) for x, y in zip(a, b)) / max(1, len(a))
+
+
+def _median_sig(shot: list[FrameSignal]) -> list[float] | None:
+    sigs = [s.view_sig for s in shot[1:] if s.view_sig] or [s.view_sig for s in shot if s.view_sig]
+    if not sigs:
+        return None
+    return [statistics.median(col) for col in zip(*sigs)]
+
+
+def _apply_main_view_filter(
+    shots_raw: list[list[FrameSignal]],
+    shot_reasons: list[list[str]],
+    max_dist: float,
+    diag: dict[str, Any],
+    ref_radius: float = 0.02,
+) -> list[float] | None:
+    """Reject candidate shots that are not the dominant (main broadcast) camera view.
+
+    The reference is the shot whose *tight* neighbourhood (``ref_radius``) covers the most
+    shot-seconds: the static main camera produces near-identical thumbnails (dist < 0.02),
+    whereas a wide radius lets a "central" blend of several views win (seen on dark arenas).
+    Shots within ``max_dist`` of that reference are kept.
+    """
+    cand = [i for i, r in enumerate(shot_reasons) if not r]
+    sigs = {i: _median_sig(shots_raw[i]) for i in cand}
+    cand = [i for i in cand if sigs[i] is not None]
+    if not cand:
+        diag["main_view"] = {"reference_shot": None, "candidates": 0}
+        return None
+    dur = {i: max(0.0, shots_raw[i][-1].time_sec - shots_raw[i][0].time_sec) for i in cand}
+    best_i, best_cover = cand[0], -1.0
+    for i in cand:
+        cover = sum(dur[j] for j in cand if _sig_dist(sigs[i], sigs[j]) <= ref_radius)
+        if cover > best_cover:
+            best_i, best_cover = i, cover
+    ref = sigs[best_i]
+    kept = 0
+    for i in cand:
+        d = _sig_dist(ref, sigs[i])
+        if d > max_dist:
+            shot_reasons[i].append(f"not_main_view(dist={d:.3f}>{max_dist})")
+        else:
+            kept += 1
+    diag["main_view"] = {
+        "reference_shot_index": best_i + 1,
+        "reference_start_sec": shots_raw[best_i][0].time_sec,
+        "candidates": len(cand),
+        "kept": kept,
+        "reference_cover_sec": round(best_cover, 2),
+        "kept_duration_sec": round(sum(dur[i] for i in cand if not any(r.startswith("not_main_view") for r in shot_reasons[i])), 2),
+        "max_dist": max_dist,
+        "ref_radius": ref_radius,
+    }
+    return ref
+
+
 def segment_fixed_camera_and_rallies(
     signals: list[FrameSignal],
     fps: float,
@@ -381,8 +447,24 @@ def segment_fixed_camera_and_rallies(
     min_rally_sec: float,
     max_rally_sec: float,
     pad_sec: float,
+    main_view_only: bool = False,
+    main_view_max_dist: float = 0.06,
+    adaptive_activity_factor: float = 0.0,
+    diagnostics: dict[str, Any] | None = None,
 ) -> tuple[list[CameraSegment], list[RallyInterval]]:
-    """Split sampled frame signals into shots, filter fixed camera, and extract rallies."""
+    """Split sampled frame signals into shots, filter fixed camera, and extract rallies.
+
+    ``main_view_only``: among shots passing the basic filters, keep only those whose
+    median 32x18 thumbnail is within ``main_view_max_dist`` (mean abs diff) of the
+    dominant view (the signature covering the most shot-seconds). Broadcasts mix the
+    high-back main camera with side / low / overhead angles that also show the court;
+    only the main view is usable for homography + TrackNetV3 + 3D reconstruction.
+
+    ``adaptive_activity_factor`` > 0: replace the absolute rally-activity threshold with
+    ``factor * median(activity)`` over the accepted shots (players are small in the
+    wide main view, so absolute motion energy is ~5-10x lower than in close views).
+    """
+    diag = diagnostics if diagnostics is not None else {}
     if not signals:
         return [], []
 
@@ -398,13 +480,11 @@ def segment_fixed_camera_and_rallies(
     rallies: list[RallyInterval] = []
     rally_counter = 0
 
-    for seg_idx, shot in enumerate(shots_raw, start=1):
-        start_sig = shot[0]
-        end_sig = shot[-1]
-        duration_sec = max(0.0, end_sig.time_sec - start_sig.time_sec)
+    shot_reasons: list[list[str]] = []
+    for shot in shots_raw:
+        duration_sec = max(0.0, shot[-1].time_sec - shot[0].time_sec)
         med_cam = round(statistics.median(s.camera_motion for s in shot), 4)
         med_court = round(statistics.median(s.court_visibility for s in shot), 4)
-
         reasons: list[str] = []
         if duration_sec < min_shot_sec:
             reasons.append(f"shot_too_short({duration_sec:.1f}s<{min_shot_sec}s)")
@@ -412,6 +492,32 @@ def segment_fixed_camera_and_rallies(
             reasons.append(f"camera_motion_high({med_cam:.4f}>{max_camera_motion})")
         if med_court < min_court_visibility:
             reasons.append(f"court_visibility_low({med_court:.4f}<{min_court_visibility})")
+        shot_reasons.append(reasons)
+
+    main_ref: list[float] | None = None
+    if main_view_only:
+        main_ref = _apply_main_view_filter(shots_raw, shot_reasons, main_view_max_dist, diag)
+
+    def _in_main_view(sample: FrameSignal) -> bool:
+        # Per-sample check: undetected dissolves/cuts to replays inside an accepted shot break the rally.
+        if main_ref is None or not sample.view_sig:
+            return True
+        return _sig_dist(sample.view_sig, main_ref) <= main_view_max_dist
+
+    threshold = rally_activity_threshold
+    if adaptive_activity_factor > 0.0:
+        pool = [s.rally_activity for shot, rs_ in zip(shots_raw, shot_reasons) if not rs_ for s in shot[1:]]
+        if pool:
+            threshold = round(adaptive_activity_factor * statistics.median(pool), 5)
+    diag["rally_activity_threshold_used"] = threshold
+
+    for seg_idx, shot in enumerate(shots_raw, start=1):
+        start_sig = shot[0]
+        end_sig = shot[-1]
+        duration_sec = max(0.0, end_sig.time_sec - start_sig.time_sec)
+        med_cam = round(statistics.median(s.camera_motion for s in shot), 4)
+        med_court = round(statistics.median(s.court_visibility for s in shot), 4)
+        reasons = shot_reasons[seg_idx - 1]
 
         is_fixed = len(reasons) == 0
         seg_id = f"seg_{seg_idx:04d}"
@@ -436,8 +542,9 @@ def segment_fixed_camera_and_rallies(
         # 2. Extract active in-play runs inside this fixed-camera shot.
         active_runs: list[list[FrameSignal]] = []
         current_run: list[FrameSignal] = []
-        for s in shot:
-            if s.rally_activity >= rally_activity_threshold:
+        # The first sample after a cut diffs against the previous shot: ignore it.
+        for s in (shot[1:] if len(shot) > 1 else shot):
+            if s.rally_activity >= threshold and _in_main_view(s):
                 current_run.append(s)
             elif current_run:
                 active_runs.append(current_run)
@@ -616,6 +723,28 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Pre/post padding in seconds added around each detected rally (default: 0.5).",
     )
     parser.add_argument(
+        "--main-view-only",
+        action="store_true",
+        help="Keep only shots matching the dominant broadcast view (rejects side/low/overhead angles).",
+    )
+    parser.add_argument(
+        "--main-view-max-dist",
+        type=float,
+        default=0.06,
+        help="Max mean-abs thumbnail distance to the dominant view (default: 0.06).",
+    )
+    parser.add_argument(
+        "--adaptive-activity-factor",
+        type=float,
+        default=0.0,
+        help="If >0, rally threshold = factor * median activity of accepted shots (e.g. 0.6 for wide main views).",
+    )
+    parser.add_argument(
+        "--signals-cache",
+        default=None,
+        help="Optional JSON path: reuse extracted video signals if present, else save them (for fast re-tuning).",
+    )
+    parser.add_argument(
         "--verbose",
         action="store_true",
         help="Enable verbose debug logging.",
@@ -634,6 +763,7 @@ def main(argv: list[str] | None = None) -> int:
 
     match_id = args.match_id
     mode: str
+    diagnostics: dict[str, Any] = {}
 
     if args.synthetic_test:
         mode = "synthetic"
@@ -654,17 +784,34 @@ def main(argv: list[str] | None = None) -> int:
             min_rally_sec=args.min_rally_sec,
             max_rally_sec=args.max_rally_sec,
             pad_sec=args.pad_sec,
+            main_view_only=args.main_view_only,
+            main_view_max_dist=args.main_view_max_dist,
+            adaptive_activity_factor=args.adaptive_activity_factor,
+            diagnostics=diagnostics,
         )
     elif args.video:
         mode = "video"
         video_path = Path(args.video)
         if match_id == "synthetic_match_001":
             match_id = video_path.stem
-        video_meta, signals = extract_video_signals(
-            video_path=video_path,
-            sample_fps=args.sample_fps,
-            max_duration_sec=args.max_duration_sec,
-        )
+        cache = Path(args.signals_cache) if args.signals_cache else None
+        if cache and cache.exists():
+            cached = json.loads(cache.read_text(encoding="utf-8"))
+            video_meta = cached["meta"]
+            signals = [FrameSignal(**d) for d in cached["signals"]]
+            LOGGER.info("Loaded %d cached signals from %s", len(signals), cache)
+        else:
+            video_meta, signals = extract_video_signals(
+                video_path=video_path,
+                sample_fps=args.sample_fps,
+                max_duration_sec=args.max_duration_sec,
+            )
+            if cache:
+                cache.parent.mkdir(parents=True, exist_ok=True)
+                cache.write_text(
+                    json.dumps({"meta": video_meta, "signals": [asdict(x) for x in signals]}),
+                    encoding="utf-8",
+                )
         segments, rallies = segment_fixed_camera_and_rallies(
             signals=signals,
             fps=video_meta["fps"],
@@ -677,6 +824,10 @@ def main(argv: list[str] | None = None) -> int:
             min_rally_sec=args.min_rally_sec,
             max_rally_sec=args.max_rally_sec,
             pad_sec=args.pad_sec,
+            main_view_only=args.main_view_only,
+            main_view_max_dist=args.main_view_max_dist,
+            adaptive_activity_factor=args.adaptive_activity_factor,
+            diagnostics=diagnostics,
         )
     elif args.metadata_json:
         mode = "metadata"
@@ -719,7 +870,11 @@ def main(argv: list[str] | None = None) -> int:
             "min_rally_sec": args.min_rally_sec,
             "max_rally_sec": args.max_rally_sec,
             "pad_sec": args.pad_sec,
+            "main_view_only": args.main_view_only,
+            "main_view_max_dist": args.main_view_max_dist,
+            "adaptive_activity_factor": args.adaptive_activity_factor,
         },
+        "diagnostics": diagnostics,
         "summary": {
             "total_shots": len(segments),
             "fixed_camera_shots": len(fixed_segs),
