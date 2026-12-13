@@ -10,6 +10,8 @@ Integrates the 3D quadratic-drag shuttlecock aerodynamics engine
        - lin_dan_2016     (Rio late-career: economy, deception, four-corner control)
        - wang_shixian_2011 (Peak WS four-corner rally & net artistry)
        - wang_shixian_2014 (All England champion: hold deception & sharp pace)
+     plus direct JSON loading of `era_parameters_prior.json` or
+     `era_parameters_posterior.json` via `--profile-a-json` / `--profile-b-json`.
   3. Replay & ShuttleSet-3D JSON exporter compatible with both
      `sim/viewer/index.html` and `docs/schema/shuttleset_3d_schema.json`.
 
@@ -96,6 +98,9 @@ class PlayerProfile:
     rally_control: float        # clear / lob / four-corner construction preference
     era_tags: Tuple[str, ...]
     jersey_color: str           # hex hint for 3D viewer
+    shot_weights: Optional[Tuple[Tuple[str, float], ...]] = None
+    long_service_prob: Optional[float] = None
+    profile_source: str = "builtin"
 
 
 PLAYER_PROFILES: Dict[str, PlayerProfile] = {
@@ -220,6 +225,273 @@ PLAYER_PROFILES: Dict[str, PlayerProfile] = {
         jersey_color="#00b4d8",
     ),
 }
+
+
+# ---------------------------------------------------------------------------
+# JSON Prior / Posterior Profile Bridge
+# ---------------------------------------------------------------------------
+
+def _map_prior_shot_dist_to_sim_weights(
+    shot_dist: Dict[str, Any],
+) -> Optional[Tuple[Tuple[str, float], ...]]:
+    """Map era_parameters_{prior,posterior}.json shot keys onto SHOT_SPECS keys."""
+    if not isinstance(shot_dist, dict) or not shot_dist:
+        return None
+
+    def g(key: str, default: float = 0.0) -> float:
+        try:
+            v = float(shot_dist.get(key, default))
+            return v if math.isfinite(v) and v >= 0.0 else default
+        except (TypeError, ValueError):
+            return default
+
+    mapped: Dict[str, float] = {
+        "smash": g("smash"),
+        "wrist_smash": g("half_smash", g("wrist_smash")),
+        "drop": g("drop"),
+        "passive_drop": g("slice_drop", g("passive_drop")),
+        "clear": g("clear") + g("attacking_clear"),
+        "net_shot": g("net_shot"),
+        "return_net": 0.65 * g("net_shot") + 0.35 * g("block"),
+        "cross_court_net_shot": g("cross_net", g("cross_court_net_shot")),
+        "rush": g("rush") + g("net_kill"),
+        "push": g("push"),
+        "drive": g("drive"),
+        "lob": g("lob") + g("flat_lift"),
+        "defensive_return_lob": 0.65 * g("defensive_return", g("defensive_return_lob")) + 0.35 * g("lob"),
+        "defensive_return_drive": 0.55 * g("defensive_return", g("defensive_return_drive")) + 0.45 * g("drive"),
+        "block": g("block"),
+    }
+    total = sum(mapped.values())
+    if total <= 1e-9:
+        return None
+    return tuple((k, round(v / total, 6)) for k, v in sorted(mapped.items()))
+
+
+def load_player_profile_from_json(
+    json_path: str | Path,
+    era_id: Optional[str] = None,
+) -> PlayerProfile:
+    """Load a PlayerProfile from an era_parameters_prior.json or era_parameters_posterior.json file.
+
+    Supports:
+      - Multi-era player JSON files with top-level ``eras: {era_id: {...}}``
+      - Single-era parameter dicts
+      - Direct PlayerProfile-style dicts
+    """
+    path = Path(json_path)
+    if not path.exists():
+        raise FileNotFoundError(f"Profile JSON not found: {path}")
+
+    with path.open("r", encoding="utf-8") as fh:
+        data = json.load(fh)
+
+    if not isinstance(data, dict):
+        raise ValueError(f"Expected JSON object in {path}, got {type(data).__name__}")
+
+    # Direct serialized PlayerProfile dict
+    if "v_max" in data and "a_max" in data and "max_smash_speed" in data:
+        sw_raw = data.get("shot_weights")
+        sw = (
+            tuple((str(k), float(v)) for k, v in sw_raw.items())
+            if isinstance(sw_raw, dict)
+            else None
+        )
+        return PlayerProfile(
+            policy_id=str(data.get("policy_id", path.stem)),
+            player_id=str(data.get("player_id", "custom_player")),
+            display_name=str(data.get("display_name", data.get("policy_id", path.stem))),
+            era_label=str(data.get("era_label", "Custom Profile")),
+            handedness=str(data.get("handedness", "right")),
+            height_m=float(data.get("height_m", 1.75)),
+            v_max=float(data["v_max"]),
+            a_max=float(data["a_max"]),
+            react_time=float(data.get("react_time", 0.168)),
+            reach_radius=float(data.get("reach_radius", 0.90)),
+            lunge_reach=float(data.get("lunge_reach", 1.18)),
+            max_hit_z=float(data.get("max_hit_z", 2.95)),
+            max_smash_speed=float(data["max_smash_speed"]),
+            stamina=float(data.get("stamina", 1.05)),
+            base_aim_sigma=float(data.get("base_aim_sigma", 0.21)),
+            clutch_composure=float(data.get("clutch_composure", 0.88)),
+            deception_hold_ms=float(data.get("deception_hold_ms", 150.0)),
+            aggression=float(data.get("aggression", 1.0)),
+            net_craft=float(data.get("net_craft", 1.0)),
+            rally_control=float(data.get("rally_control", 1.0)),
+            era_tags=tuple(data.get("era_tags", ("modern_bwf_2018_2022",))),
+            jersey_color=str(data.get("jersey_color", "#2a9d8f")),
+            shot_weights=sw,
+            long_service_prob=(
+                float(data["long_service_prob"])
+                if data.get("long_service_prob") is not None
+                else None
+            ),
+            profile_source=str(path),
+        )
+
+    # Multi-era or single-era prior/posterior JSON
+    eras = data.get("eras")
+    if isinstance(eras, dict) and eras:
+        if era_id and era_id in eras:
+            selected_era_id = era_id
+            era = eras[era_id]
+        elif len(eras) == 1:
+            selected_era_id = next(iter(eras.keys()))
+            era = eras[selected_era_id]
+        elif era_id is None:
+            selected_era_id = next(iter(eras.keys()))
+            era = eras[selected_era_id]
+        else:
+            raise ValueError(
+                f"Era '{era_id}' not found in {path}. Available eras: {sorted(eras.keys())}"
+            )
+    else:
+        era = data
+        selected_era_id = str(era.get("era_policy_id") or era_id or path.stem)
+
+    policy_id = str(era.get("era_policy_id") or selected_era_id)
+    base = PLAYER_PROFILES.get(policy_id)
+
+    player_id = str(data.get("player_id") or (base.player_id if base else policy_id))
+    handedness = str(data.get("handedness") or (base.handedness if base else "right"))
+    anthro = data.get("anthropometrics") if isinstance(data.get("anthropometrics"), dict) else {}
+    height_cm = anthro.get("height_cm")
+    height_m = (
+        float(height_cm) / 100.0
+        if height_cm is not None
+        else (base.height_m if base else 1.75)
+    )
+
+    source_tag = str(era.get("source") or data.get("source") or "json")
+    is_posterior = "posterior" in source_tag or "shot_type_distribution_posterior" in era
+    suffix = " [Post]" if is_posterior else " [Prior]"
+    base_display = base.display_name if base else str(data.get("display_name") or policy_id)
+    display_name = f"{base_display}{suffix}"
+    era_label = str(era.get("label_en") or (base.era_label if base else policy_id))
+
+    shot_dist = (
+        era.get("shot_type_distribution_posterior")
+        or era.get("shot_type_distribution_prior")
+        or era.get("shot_type_distribution")
+        or {}
+    )
+    service_mix = (
+        era.get("service_mix_posterior")
+        or era.get("service_mix_prior")
+        or era.get("service_mix")
+        or {}
+    )
+    phase = era.get("phase_ratios_posterior") or era.get("phase_ratios") or {}
+    hold = era.get("hold_and_deception_posterior") or era.get("hold_and_deception") or {}
+    kin = (
+        era.get("kinematic_movement_posterior")
+        or era.get("kinematic_movement_priors")
+        or {}
+    )
+
+    if "max_sprint_speed_mps" in kin and kin["max_sprint_speed_mps"] is not None:
+        v_max = max(4.4, min(6.6, float(kin["max_sprint_speed_mps"]) * 0.92))
+    else:
+        v_max = base.v_max if base else 5.35
+    a_max = round(v_max * 1.72, 2)
+
+    if "split_step_offset_ms" in kin and kin["split_step_offset_ms"] is not None:
+        react_time = max(0.130, min(0.230, 0.168 + float(kin["split_step_offset_ms"]) / 2500.0))
+    else:
+        react_time = base.react_time if base else 0.168
+
+    if "contact_height_ratio" in kin and kin["contact_height_ratio"] is not None:
+        max_hit_z = max(2.45, min(3.25, float(kin["contact_height_ratio"]) * height_m + 0.12))
+    else:
+        max_hit_z = base.max_hit_z if base else round(height_m * 1.62 + 0.12, 3)
+
+    if "smash_initial_speed_kmh_mean" in kin and kin["smash_initial_speed_kmh_mean"] is not None:
+        max_smash_speed = max(
+            72.0,
+            min(128.0, (float(kin["smash_initial_speed_kmh_mean"]) / 3.6) * 1.18),
+        )
+    else:
+        max_smash_speed = base.max_smash_speed if base else 98.0
+
+    if "fatigue_resistance_index" in kin and kin["fatigue_resistance_index"] is not None:
+        stamina = max(0.75, min(1.35, 0.55 + 0.65 * float(kin["fatigue_resistance_index"])))
+    else:
+        stamina = base.stamina if base else 1.08
+
+    ue_rate = phase.get("unforced_error_rate_posterior", phase.get("unforced_error_rate_prior"))
+    if ue_rate is not None:
+        base_aim_sigma = max(0.14, min(0.34, 0.08 + 1.60 * float(ue_rate)))
+    else:
+        base_aim_sigma = base.base_aim_sigma if base else 0.21
+
+    if "clutch_gear_shift_delta_attack" in phase and phase["clutch_gear_shift_delta_attack"] is not None:
+        clutch_composure = max(
+            0.65,
+            min(0.98, 0.78 + 1.30 * float(phase["clutch_gear_shift_delta_attack"])),
+        )
+    else:
+        clutch_composure = base.clutch_composure if base else 0.88
+
+    if "hold_duration_ms_mean" in hold and hold["hold_duration_ms_mean"] is not None:
+        deception_hold_ms = max(40.0, min(300.0, float(hold["hold_duration_ms_mean"]) * 1.45))
+    else:
+        deception_hold_ms = base.deception_hold_ms if base else 160.0
+
+    if "attack_ratio" in phase and phase["attack_ratio"] is not None:
+        aggression = max(0.55, min(1.85, float(phase["attack_ratio"]) / 0.25))
+    else:
+        aggression = base.aggression if base else 1.0
+
+    if "net_play_ratio" in phase and phase["net_play_ratio"] is not None:
+        net_craft = max(0.65, min(1.85, float(phase["net_play_ratio"]) / 0.22))
+    else:
+        net_craft = base.net_craft if base else 1.0
+
+    neutral = phase.get("neutral_rally_build_ratio")
+    defense = phase.get("defense_ratio")
+    if neutral is not None or defense is not None:
+        n_val = float(neutral) if neutral is not None else 0.25
+        d_val = float(defense) if defense is not None else 0.18
+        rally_control = max(0.65, min(1.85, (n_val + 0.5 * d_val) / 0.34))
+    else:
+        rally_control = base.rally_control if base else 1.0
+
+    reach_radius = base.reach_radius if base else round(0.50 * height_m, 2)
+    lunge_reach = base.lunge_reach if base else round(0.67 * height_m, 2)
+    era_tags = base.era_tags if base else ("pre_115cm_service_rule",)
+    jersey_color = base.jersey_color if base else ("#e63946" if player_id == "lin_dan" else "#0096c7")
+
+    long_srv_prob: Optional[float] = None
+    if isinstance(service_mix, dict) and service_mix.get("long_service") is not None:
+        long_srv_prob = max(0.02, min(0.60, float(service_mix["long_service"])))
+
+    return PlayerProfile(
+        policy_id=policy_id,
+        player_id=player_id,
+        display_name=display_name,
+        era_label=era_label,
+        handedness=handedness,
+        height_m=round(height_m, 3),
+        v_max=round(v_max, 3),
+        a_max=a_max,
+        react_time=round(react_time, 4),
+        reach_radius=reach_radius,
+        lunge_reach=lunge_reach,
+        max_hit_z=round(max_hit_z, 3),
+        max_smash_speed=round(max_smash_speed, 2),
+        stamina=round(stamina, 3),
+        base_aim_sigma=round(base_aim_sigma, 3),
+        clutch_composure=round(clutch_composure, 3),
+        deception_hold_ms=round(deception_hold_ms, 1),
+        aggression=round(aggression, 3),
+        net_craft=round(net_craft, 3),
+        rally_control=round(rally_control, 3),
+        era_tags=era_tags,
+        jersey_color=jersey_color,
+        shot_weights=_map_prior_shot_dist_to_sim_weights(shot_dist),
+        long_service_prob=long_srv_prob,
+        profile_source=str(path),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -368,13 +640,29 @@ class RallySimulator:
         seed: int = 42,
         fps: int = 30,
         max_shots_per_rally: int = 50,
+        profile_a: Optional[PlayerProfile] = None,
+        profile_b: Optional[PlayerProfile] = None,
+        profile_a_json: Optional[str | Path] = None,
+        profile_b_json: Optional[str | Path] = None,
     ) -> None:
-        if player_a not in PLAYER_PROFILES:
-            raise ValueError(f"Unknown player_a '{player_a}'. Available: {sorted(PLAYER_PROFILES)}")
-        if player_b not in PLAYER_PROFILES:
-            raise ValueError(f"Unknown player_b '{player_b}'. Available: {sorted(PLAYER_PROFILES)}")
-        self.profile_a = PLAYER_PROFILES[player_a]
-        self.profile_b = PLAYER_PROFILES[player_b]
+        if profile_a is not None:
+            self.profile_a = profile_a
+        elif profile_a_json is not None:
+            self.profile_a = load_player_profile_from_json(profile_a_json, era_id=player_a)
+        else:
+            if player_a not in PLAYER_PROFILES:
+                raise ValueError(f"Unknown player_a '{player_a}'. Available: {sorted(PLAYER_PROFILES)}")
+            self.profile_a = PLAYER_PROFILES[player_a]
+
+        if profile_b is not None:
+            self.profile_b = profile_b
+        elif profile_b_json is not None:
+            self.profile_b = load_player_profile_from_json(profile_b_json, era_id=player_b)
+        else:
+            if player_b not in PLAYER_PROFILES:
+                raise ValueError(f"Unknown player_b '{player_b}'. Available: {sorted(PLAYER_PROFILES)}")
+            self.profile_b = PLAYER_PROFILES[player_b]
+
         self.physics = physics
         self.court = court
         self.rng = random.Random(seed)
@@ -507,6 +795,9 @@ class RallySimulator:
         depth = abs(sy)
 
         if ball_round == 1:
+            if prof.long_service_prob is not None:
+                p_long = prof.long_service_prob - 0.03 * clutch_index
+                return "long_service" if self.rng.random() < max(0.03, min(0.55, p_long)) else "short_service"
             p_long = 0.24 + 0.08 * (prof.rally_control - 1.0) - 0.05 * clutch_index
             return "long_service" if self.rng.random() < max(0.12, min(0.38, p_long)) else "short_service"
 
@@ -560,6 +851,18 @@ class RallySimulator:
             for k in ("clear", "lob", "push", "drive"):
                 if k in candidates:
                     candidates[k] *= 1.35
+
+        if prof.shot_weights:
+            sw_map = dict(prof.shot_weights)
+            matched_vals = [sw_map[k] for k in candidates if k in sw_map and sw_map[k] > 0.0]
+            if matched_vals:
+                mean_w = sum(matched_vals) / len(matched_vals)
+                if mean_w > 1e-9:
+                    for k in list(candidates.keys()):
+                        if k in sw_map:
+                            rel = sw_map[k] / mean_w
+                            mod = max(0.45, min(2.20, 0.55 + 0.45 * rel))
+                            candidates[k] *= mod
 
         names = list(candidates.keys())
         weights = [max(0.05, candidates[k]) for k in names]
@@ -683,6 +986,7 @@ class RallySimulator:
         fatigue_a: float = 0.0,
         fatigue_b: float = 0.0,
         frame_offset: int = 0,
+        include_frames: bool = True,
     ) -> Tuple[Dict[str, Any], List[Dict[str, Any]], float, float]:
         """Simulate one complete rally and return (rally_dict, shuttleset_3d_records, fatigue_a, fatigue_b)."""
         clutch_index = compute_clutch_index(score_a, score_b, target_points)
@@ -931,7 +1235,7 @@ class RallySimulator:
         if winner_key is None:
             winner_key = hitter_key
 
-        frames = self._sample_rally_frames(segments, rally_time)
+        frames = self._sample_rally_frames(segments, rally_time) if include_frames else []
 
         new_score_a = score_a + (1 if winner_key == "A" else 0)
         new_score_b = score_b + (1 if winner_key == "B" else 0)
@@ -1055,6 +1359,7 @@ class RallySimulator:
         max_rallies: Optional[int] = None,
         match_id: Optional[str] = None,
         set_id: int = 1,
+        include_frames: bool = True,
     ) -> Dict[str, Any]:
         """Simulate a badminton game to `target_points` (or exact `max_rallies`)."""
         if target_points < 1:
@@ -1102,6 +1407,7 @@ class RallySimulator:
                 fatigue_a=fatigue_a,
                 fatigue_b=fatigue_b,
                 frame_offset=frame_offset,
+                include_frames=include_frames,
             )
             rallies.append(rally_dict)
             all_records.extend(recs)
@@ -1143,6 +1449,7 @@ class RallySimulator:
                     "handedness": self.profile_a.handedness,
                     "side": "near",
                     "jersey_color": self.profile_a.jersey_color,
+                    "profile_source": self.profile_a.profile_source,
                 },
                 "B": {
                     "policy_id": self.profile_b.policy_id,
@@ -1152,6 +1459,7 @@ class RallySimulator:
                     "handedness": self.profile_b.handedness,
                     "side": "far",
                     "jersey_color": self.profile_b.jersey_color,
+                    "profile_source": self.profile_b.profile_source,
                 },
             },
             "summary": {
@@ -1179,14 +1487,30 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--player-a",
         default="lin_dan_2012",
-        choices=sorted(PLAYER_PROFILES.keys()),
-        help="Policy profile for Player A (near court, y < 0).",
+        help=(
+            "Policy profile or era_policy_id for Player A (near court, y < 0). "
+            f"Built-in: {', '.join(sorted(PLAYER_PROFILES.keys()))}."
+        ),
     )
     parser.add_argument(
         "--player-b",
         default="wang_shixian_2014",
-        choices=sorted(PLAYER_PROFILES.keys()),
-        help="Policy profile for Player B (far court, y > 0).",
+        help=(
+            "Policy profile or era_policy_id for Player B (far court, y > 0). "
+            f"Built-in: {', '.join(sorted(PLAYER_PROFILES.keys()))}."
+        ),
+    )
+    parser.add_argument(
+        "--profile-a-json",
+        type=str,
+        default=None,
+        help="Optional path to era_parameters_prior.json or era_parameters_posterior.json for Player A.",
+    )
+    parser.add_argument(
+        "--profile-b-json",
+        type=str,
+        default=None,
+        help="Optional path to era_parameters_prior.json or era_parameters_posterior.json for Player B.",
     )
     parser.add_argument(
         "--points",
@@ -1242,6 +1566,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         physics=physics,
         seed=args.seed,
         fps=args.fps,
+        profile_a_json=args.profile_a_json,
+        profile_b_json=args.profile_b_json,
     )
     replay = sim.simulate_match(
         target_points=args.points,
