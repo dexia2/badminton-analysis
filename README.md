@@ -141,6 +141,35 @@ python3 pipelines/cv/scripts/build_colab_bundle.py --video work/raw_videos/LD_20
 
 `work/colab_bundle/<match_id>/` を Google Drive の `MyDrive/badminton-analysis/colab_bundle/<match_id>/` にアップロードし、ノートブックで `PILOT_MODE = "colab_bundle"`・`PILOT_MATCH_ID` を設定して上から実行すると、TrackNetV3（＋任意で GVHMR）の結果が `MyDrive/badminton-analysis/colab_outputs/<match_id>/` に保存されます。Stage 4（2D→3D 復元）以降は現状テンプレート実装のため、このモードではスキップされます。
 
+#### Stage 4: 実データ 2D→3D 復元（ローカル Mac / GPU 不要）
+
+Colab から戻った TrackNetV3 の CSV（`colab_outputs/<match_id>/tracknet/*.csv`）を `work/colab_outputs/<match_id>/` に置いて実行します（要 `opencv-python`, `scipy`, `ultralytics`）。
+
+```bash
+# 1) 試合ごとに 1 回: カメラ校正（手動ランドマーク 8 点 → 白線で精密化）＋確認用オーバーレイ
+python3 pipelines/cv/scripts/court_calibration.py --video work/colab_bundle/LD_2012_OG_F/clips/rally_0001.mp4 --frame 0 \
+  --points pipelines/cv/calib/LD_2012_OG_F.json --refine-lines \
+  --out work/calib/LD_2012_OG_F_calib.json --overlay work/qa_court_calib_LD_2012_OG_F.png
+
+# 2) 選手検出（YOLOv8-Pose, Apple MPS / CUDA）＋主カメラ画角スコア
+python3 pipelines/cv/scripts/detect_players_yolo.py --bundle work/colab_bundle/LD_2012_OG_F \
+  --calib work/calib/LD_2012_OG_F_calib.json --out-dir work/stage4/LD_2012_OG_F/players
+
+# 3) 打点検出＋空力 ODE フィット → ShuttleSet-3D / QA 入力 / ビューワ用リプレイ
+python3 pipelines/cv/scripts/reconstruct_3d_from_tracknet.py --bundle work/colab_bundle/LD_2012_OG_F \
+  --tracknet-dir work/colab_outputs/LD_2012_OG_F/tracknet --calib work/calib/LD_2012_OG_F_calib.json \
+  --players-dir work/stage4/LD_2012_OG_F/players --match-config pipelines/cv/calib/LD_2012_OG_F.json \
+  --out-dir work/stage4/LD_2012_OG_F/out --overlays
+python3 pipelines/cv/scripts/reconstruct_3d_from_tracknet.py --self-test   # 合成ラリーの往復検証
+
+# 4) 検証と QA キュー
+python3 pipelines/cv/scripts/validate_shuttleset_3d.py --input work/stage4/LD_2012_OG_F/out/shuttleset_3d.jsonl --schema docs/schema/shuttleset_3d_schema.json
+python3 pipelines/cv/scripts/qa_anomaly_flagger.py --input work/stage4/LD_2012_OG_F/out/rally_outputs \
+  --output-json work/stage4/LD_2012_OG_F/out/qa_queue.json --top-percent 5.0 --include-all-in-json
+```
+
+3D 再生は `python3 -m http.server 8000` の上で `http://localhost:8000/sim/viewer/index.html?replay=/work/stage4/LD_2012_OG_F/out/replay_LD_2012_OG_F.json` を開きます。
+
 ### 5. QA 異常検知・レビューフロー
 
 CV パイプライン出力（1ラリー単位の JSON または集約 JSON）に対し、空力残差・欠損率・非物理的速度ジャンプ・骨格信頼度から異常スコアを算出し、上位 N% を人手レビュー用キューとして出力します。出力したキューは `pipelines/cv/qa_viewer/index.html` で視覚的にレビューできます。
@@ -194,6 +223,7 @@ badminton-analysis/
 │   ├── cv/
 │   │   ├── ARCHITECTURE.md                    # 2D→3D CV パイプライン設計書
 │   │   ├── requirements.txt                   # Colab / GPU 推論環境向け依存パッケージ
+│   │   ├── calib/                             # 試合ごとの校正ランドマーク・選手ID/ユニフォーム色・era_tags
 │   │   ├── pilot_ingest_catalog.csv           # Step 3-1 で選定した代表試合の動画 URL（公式チャンネル）
 │   │   ├── notebooks/
 │   │   │   └── e2e_single_match_pilot.ipynb   # Colab 1試合 E2E パイロットノートブック
@@ -202,6 +232,9 @@ badminton-analysis/
 │   │   │   └── index.html                     # CV 出力・異常キュー用ブラウザ QA ビューワ
 │   │   └── scripts/
 │   │       ├── build_colab_bundle.py          # ラリー単位クリップ + manifest の Colab 受け渡しバンドル作成
+│   │       ├── court_calibration.py           # コートランドマーク + 白線精密化による放送カメラ校正（K, R, t）
+│   │       ├── detect_players_yolo.py         # YOLOv8-Pose 選手検出・コート平面位置・主画角スコア
+│   │       ├── reconstruct_3d_from_tracknet.py # Stage 4: 打点 DP + 空力 ODE フィットで ShuttleSet-3D 出力
 │   │       ├── ingest_and_filter.py           # 放送映像取得・解像度/FPS フィルタ
 │   │       ├── qa_anomaly_flagger.py          # ラリー異常スコア算出・QA キュー生成
 │   │       ├── rally_segmenter.py             # 固定カメラ判定・ラリー区間自動分割

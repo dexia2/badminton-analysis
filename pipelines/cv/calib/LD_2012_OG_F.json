@@ -1,0 +1,99 @@
+{
+  "match_id": "LD_2012_OG_F",
+  "reference": "colab_bundle/LD_2012_OG_F/clips/rally_0001.mp4 frame 0 (main high-back camera)",
+  "image_size": [
+    1920,
+    1080
+  ],
+  "points": [
+    {
+      "name": "doubles_far_left",
+      "uv": [
+        650,
+        547
+      ]
+    },
+    {
+      "name": "doubles_far_right",
+      "uv": [
+        1260,
+        547
+      ]
+    },
+    {
+      "name": "doubles_near_left",
+      "uv": [
+        312,
+        1012
+      ]
+    },
+    {
+      "name": "doubles_near_right",
+      "uv": [
+        1610,
+        1013
+      ]
+    },
+    {
+      "name": "post_top_left",
+      "uv": [
+        541,
+        486
+      ]
+    },
+    {
+      "name": "post_top_right",
+      "uv": [
+        1372,
+        488
+      ]
+    },
+    {
+      "name": "post_base_left",
+      "uv": [
+        543,
+        688
+      ]
+    },
+    {
+      "name": "post_base_right",
+      "uv": [
+        1374,
+        692
+      ]
+    }
+  ],
+  "source_dataset": "custom_lin_dan",
+  "era_tags": [
+    "lin_dan_prime_2008_2013",
+    "pre_115cm_service_rule",
+    "fhd_1080p_broadcast",
+    "fps_25_or_30",
+    "bwf_standard_high_back_cam"
+  ],
+  "players": [
+    {
+      "player_id": "lin_dan",
+      "jersey": "red",
+      "torso_lab_ref": [
+        130,
+        183,
+        178
+      ],
+      "handedness": "left",
+      "height_m": 1.78
+    },
+    {
+      "player_id": "lee_chong_wei",
+      "jersey": "yellow",
+      "torso_lab_ref": [
+        185,
+        130,
+        158
+      ],
+      "handedness": "right",
+      "height_m": 1.72
+    }
+  ],
+  "notes": "points: manual landmarks on rally_0001 frame 0; torso_lab_ref: OpenCV 8-bit Lab means of YOLOv8-Pose torso polygons (rally_0001)."
+}
