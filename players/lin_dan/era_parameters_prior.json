@@ -1,0 +1,242 @@
+{
+  "schema_version": "1.0.0",
+  "source": "literature_prior_v1",
+  "status": "prior_only_pending_cv_posterior_update",
+  "player_id": "lin_dan",
+  "display_name": "Lin Dan (林丹)",
+  "handedness": "left",
+  "anthropometrics": {
+    "height_cm": 178,
+    "weight_kg": 70
+  },
+  "references": {
+    "profile": "players/lin_dan/profile.md",
+    "policy_spec": "pipelines/tactics/policy_spec.md",
+    "match_catalog": "players/lin_dan/match_catalog.csv"
+  },
+  "notes": "Literature- and baseline-derived prior parameters for Stage 1-3 simulator initialization and Bayesian updating once CV tracking & BST posteriors become available. Rally shot_type_distribution_prior sums to 1.0 over non-service ShuttleSet-3D shot types.",
+  "eras": {
+    "lin_dan_2008": {
+      "source": "literature_prior_v1",
+      "era_policy_id": "lin_dan_2008",
+      "profile_era_tag": "2004-2008_explosive_attack",
+      "target_years": "2007-2009",
+      "label_ja": "第1期：暴力美学・爆発的攻撃期（北京五輪ピーク）",
+      "label_en": "Era 1: Explosive Attack & High-Tempo Dominance (Beijing 2008 Peak)",
+      "shot_type_distribution_prior": {
+        "smash": 0.16,
+        "half_smash": 0.06,
+        "drop": 0.08,
+        "slice_drop": 0.05,
+        "clear": 0.10,
+        "attacking_clear": 0.06,
+        "net_shot": 0.11,
+        "cross_net": 0.04,
+        "net_kill": 0.04,
+        "push": 0.06,
+        "rush": 0.04,
+        "drive": 0.05,
+        "flat_lift": 0.03,
+        "lob": 0.06,
+        "defensive_return": 0.03,
+        "block": 0.03
+      },
+      "service_mix_prior": {
+        "short_service": 0.88,
+        "long_service": 0.12
+      },
+      "straight_vs_cross_attack_ratio": {
+        "straight": 0.68,
+        "cross": 0.32
+      },
+      "target_rally_length": {
+        "mean_strokes": 8.2,
+        "p50_strokes": 7.0,
+        "p90_strokes": 15.0,
+        "mean_duration_s": 7.8,
+        "pace_variance_within_rally_s": 0.16
+      },
+      "phase_ratios": {
+        "net_play_ratio": 0.25,
+        "attack_ratio": 0.38,
+        "defense_ratio": 0.15,
+        "neutral_rally_build_ratio": 0.22,
+        "clutch_gear_shift_delta_attack": 0.06,
+        "unforced_error_rate_prior": 0.11
+      },
+      "hold_and_deception": {
+        "hold_frequency": 0.16,
+        "hold_duration_ms_mean": 85,
+        "hold_duration_ms_p90": 145,
+        "prep_pose_similarity_prior": 0.82,
+        "reverse_slice_share_of_drops": 0.28
+      },
+      "kinematic_movement_priors": {
+        "contact_height_ratio": 1.66,
+        "jump_air_time_ms": 470,
+        "smash_initial_speed_kmh_mean": 345.0,
+        "smash_steepness_deg": 19.5,
+        "max_sprint_speed_mps": 6.4,
+        "distance_per_shot_m": 2.45,
+        "steps_per_shot": 2.55,
+        "com_vertical_oscillation_cm": 8.5,
+        "split_step_offset_ms": 15,
+        "recovery_time_to_base_ms": 540,
+        "base_position_bias_xy_m": [0.12, -0.10],
+        "fatigue_resistance_index": 0.84
+      },
+      "prior_uncertainty": {
+        "confidence_weight": 0.25,
+        "dirichlet_concentration": 25.0
+      }
+    },
+    "lin_dan_2012": {
+      "source": "literature_prior_v1",
+      "era_policy_id": "lin_dan_2012",
+      "profile_era_tag": "2009-2013_allround_control",
+      "target_years": "2011-2013",
+      "label_ja": "第2期：拉吊突撃・オールラウンド緩急支配期（ロンドン五輪ピーク）",
+      "label_en": "Era 2: All-Round La-Diao Control & Sudden Acceleration (London 2012 Peak)",
+      "shot_type_distribution_prior": {
+        "smash": 0.10,
+        "half_smash": 0.07,
+        "drop": 0.08,
+        "slice_drop": 0.07,
+        "clear": 0.14,
+        "attacking_clear": 0.05,
+        "net_shot": 0.11,
+        "cross_net": 0.04,
+        "net_kill": 0.03,
+        "push": 0.05,
+        "rush": 0.02,
+        "drive": 0.04,
+        "flat_lift": 0.03,
+        "lob": 0.09,
+        "defensive_return": 0.04,
+        "block": 0.04
+      },
+      "service_mix_prior": {
+        "short_service": 0.91,
+        "long_service": 0.09
+      },
+      "straight_vs_cross_attack_ratio": {
+        "straight": 0.72,
+        "cross": 0.28
+      },
+      "target_rally_length": {
+        "mean_strokes": 10.4,
+        "p50_strokes": 9.0,
+        "p90_strokes": 19.5,
+        "mean_duration_s": 10.6,
+        "pace_variance_within_rally_s": 0.24
+      },
+      "phase_ratios": {
+        "net_play_ratio": 0.23,
+        "attack_ratio": 0.29,
+        "defense_ratio": 0.20,
+        "neutral_rally_build_ratio": 0.28,
+        "clutch_gear_shift_delta_attack": 0.12,
+        "unforced_error_rate_prior": 0.075
+      },
+      "hold_and_deception": {
+        "hold_frequency": 0.26,
+        "hold_duration_ms_mean": 115,
+        "hold_duration_ms_p90": 185,
+        "prep_pose_similarity_prior": 0.89,
+        "reverse_slice_share_of_drops": 0.42
+      },
+      "kinematic_movement_priors": {
+        "contact_height_ratio": 1.62,
+        "jump_air_time_ms": 430,
+        "smash_initial_speed_kmh_mean": 330.0,
+        "smash_steepness_deg": 18.8,
+        "max_sprint_speed_mps": 6.1,
+        "distance_per_shot_m": 2.20,
+        "steps_per_shot": 2.25,
+        "com_vertical_oscillation_cm": 6.8,
+        "split_step_offset_ms": 5,
+        "recovery_time_to_base_ms": 560,
+        "base_position_bias_xy_m": [0.10, -0.15],
+        "fatigue_resistance_index": 0.92
+      },
+      "prior_uncertainty": {
+        "confidence_weight": 0.30,
+        "dirichlet_concentration": 30.0
+      }
+    },
+    "lin_dan_2016": {
+      "source": "literature_prior_v1",
+      "era_policy_id": "lin_dan_2016",
+      "profile_era_tag": "2014-2019_economical_taiji",
+      "target_years": "2015-2016",
+      "label_ja": "第3期：超省エネ・拉吊太極コントロール期（リオ五輪・2016全英期）",
+      "label_en": "Era 3: Ultra-Economical Taiji Spatial Control (2016 All England / Rio Era)",
+      "shot_type_distribution_prior": {
+        "smash": 0.05,
+        "half_smash": 0.08,
+        "drop": 0.07,
+        "slice_drop": 0.10,
+        "clear": 0.17,
+        "attacking_clear": 0.06,
+        "net_shot": 0.10,
+        "cross_net": 0.04,
+        "net_kill": 0.02,
+        "push": 0.04,
+        "rush": 0.01,
+        "drive": 0.03,
+        "flat_lift": 0.03,
+        "lob": 0.11,
+        "defensive_return": 0.04,
+        "block": 0.05
+      },
+      "service_mix_prior": {
+        "short_service": 0.93,
+        "long_service": 0.07
+      },
+      "straight_vs_cross_attack_ratio": {
+        "straight": 0.74,
+        "cross": 0.26
+      },
+      "target_rally_length": {
+        "mean_strokes": 11.8,
+        "p50_strokes": 10.0,
+        "p90_strokes": 22.0,
+        "mean_duration_s": 12.6,
+        "pace_variance_within_rally_s": 0.28
+      },
+      "phase_ratios": {
+        "net_play_ratio": 0.20,
+        "attack_ratio": 0.21,
+        "defense_ratio": 0.24,
+        "neutral_rally_build_ratio": 0.35,
+        "clutch_gear_shift_delta_attack": 0.08,
+        "unforced_error_rate_prior": 0.08
+      },
+      "hold_and_deception": {
+        "hold_frequency": 0.34,
+        "hold_duration_ms_mean": 140,
+        "hold_duration_ms_p90": 215,
+        "prep_pose_similarity_prior": 0.92,
+        "reverse_slice_share_of_drops": 0.55
+      },
+      "kinematic_movement_priors": {
+        "contact_height_ratio": 1.56,
+        "jump_air_time_ms": 370,
+        "smash_initial_speed_kmh_mean": 305.0,
+        "smash_steepness_deg": 17.5,
+        "max_sprint_speed_mps": 5.55,
+        "distance_per_shot_m": 1.92,
+        "steps_per_shot": 1.95,
+        "com_vertical_oscillation_cm": 5.4,
+        "split_step_offset_ms": -5,
+        "recovery_time_to_base_ms": 610,
+        "base_position_bias_xy_m": [0.08, -0.22],
+        "fatigue_resistance_index": 0.88
+      },
+      "prior_uncertainty": {
+        "confidence_weight": 0.25,
+        "dirichlet_concentration": 25.0
+      }
+    }
+  }
+}
