@@ -106,9 +106,6 @@ python3 pipelines/cv/scripts/validate_shuttleset_3d.py \
 
 ```text
 badminton-analysis/
-├── .github/
-│   └── workflows/
-│       └── ci.yml                             # GitHub Actions CI（構文・物理・シミュレータ・スキーマ・CLI検証）
 ├── README.md
 ├── docs/
 │   ├── public_datasets_inventory.md           # 公開データセット棚卸し（ShuttleSet / TrackNet 等）
