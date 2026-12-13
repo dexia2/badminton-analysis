@@ -17,11 +17,20 @@ Integrates the 3D quadratic-drag shuttlecock aerodynamics engine
 
 Zero external dependencies (Python 3.9+ standard library only).
 
+  4. Optional trained Behavioral Cloning policy guidance via
+     `--policy-checkpoint <policy_checkpoint.json>` (`PortablePolicyInference`)
+     blended with heuristics via `--policy-weight <0..1>`.
+  5. Optional Stage-2 SMPL-24 3D skeleton attachment via `--attach-skeleton`
+     (`sim.motion.smpl_motion_library.MotionMatcher`), emitting `skeleton_a` /
+     `skeleton_b` frames in one command ready for `sim/viewer/index.html`.
+
 Example CLI:
     python3 -m sim.engine.rally_simulator \\
         --player-a lin_dan_2012 \\
         --player-b wang_shixian_2014 \\
         --points 5 \\
+        --policy-checkpoint policy_checkpoint.json \\
+        --attach-skeleton \\
         --out replay.json
 """
 
@@ -624,6 +633,63 @@ class InterceptionChoice:
     split_step_offset_ms: float
 
 
+def _build_policy_features(
+    hitter: PlayerState,
+    opponent: PlayerState,
+    hit_pos: Vec3,
+    balance: float,
+    score_a: int,
+    score_b: int,
+    clutch_index: float,
+    set_id: int,
+    ball_round: int,
+    history: Sequence[Tuple[int, float, float, float]],
+    num_classes: int = 18,
+    history_len: int = 4,
+    singles_half_width: float = 2.59,
+    court_half_length: float = 6.70,
+) -> List[float]:
+    """Construct the 35-dim side-invariant feature vector for PortablePolicyInference."""
+    side_sign = hitter.side_sign
+    p_x, p_y = hitter.pos
+    o_x, o_y = opponent.pos
+    hit_x, hit_y, hit_z = hit_pos
+    opp_dist = math.hypot(p_x - o_x, p_y - o_y)
+    score_diff = float(score_a - score_b) / 21.0
+
+    feat: List[float] = [
+        (p_x * (-side_sign)) / singles_half_width,
+        abs(p_y) / court_half_length,
+        (o_x * (-side_sign)) / singles_half_width,
+        abs(o_y) / court_half_length,
+        (hit_x * (-side_sign)) / singles_half_width,
+        abs(hit_y) / court_half_length,
+        hit_z / 3.5,
+        float(balance),
+        side_sign,
+        opp_dist / 14.0,
+        score_diff,
+        float(clutch_index),
+        (set_id - 1) / 2.0,
+        min(ball_round / 25.0, 1.0),
+        1.0 if ball_round == 1 else 0.0,
+    ]
+    denom = max(1.0, float(num_classes - 1))
+    for h in range(1, history_len + 1):
+        if len(history) >= h:
+            h_stroke, h_lx, h_ldepth, h_flight_s = history[-h]
+            feat.extend([
+                h_stroke / denom,
+                h_lx / singles_half_width,
+                h_ldepth / court_half_length,
+                min(h_flight_s / 1.5, 2.0),
+                1.0,
+            ])
+        else:
+            feat.extend([0.0, 0.0, 0.0, 0.0, 0.0])
+    return feat
+
+
 # ---------------------------------------------------------------------------
 # Core Stage-1 Rally & Match Simulator
 # ---------------------------------------------------------------------------
@@ -644,6 +710,9 @@ class RallySimulator:
         profile_b: Optional[PlayerProfile] = None,
         profile_a_json: Optional[str | Path] = None,
         profile_b_json: Optional[str | Path] = None,
+        policy_checkpoint: Optional[str | Path] = None,
+        policy_weight: float = 0.5,
+        attach_skeleton: bool = False,
     ) -> None:
         if profile_a is not None:
             self.profile_a = profile_a
@@ -669,6 +738,44 @@ class RallySimulator:
         self.seed = seed
         self.fps = fps
         self.max_shots_per_rally = max_shots_per_rally
+        if not (0.0 <= float(policy_weight) <= 1.0):
+            raise ValueError(f"policy_weight must be in [0.0, 1.0], got {policy_weight}")
+        self.policy_weight = float(policy_weight)
+        self.policy_checkpoint_path: Optional[str] = None
+        self.policy_inference: Any = None
+        self._policy_stroke_to_idx: Dict[str, int] = {}
+        self._policy_num_classes: int = 18
+        self._policy_history_len: int = 4
+        self.attach_skeleton = bool(attach_skeleton)
+
+        if policy_checkpoint is not None:
+            ckpt_path = Path(policy_checkpoint)
+            if not ckpt_path.exists():
+                raise FileNotFoundError(f"Policy checkpoint not found: {ckpt_path}")
+            try:
+                from pipelines.tactics.train_policy_bc import (
+                    HISTORY_LEN as _POL_HIST_LEN,
+                    NUM_CLASSES as _POL_NUM_CLASSES,
+                    PortablePolicyInference,
+                    STROKE_TO_IDX as _POL_STROKE_TO_IDX,
+                )
+            except ImportError:
+                _root = Path(__file__).resolve().parents[2]
+                if str(_root) not in sys.path:
+                    sys.path.insert(0, str(_root))
+                from pipelines.tactics.train_policy_bc import (
+                    HISTORY_LEN as _POL_HIST_LEN,
+                    NUM_CLASSES as _POL_NUM_CLASSES,
+                    PortablePolicyInference,
+                    STROKE_TO_IDX as _POL_STROKE_TO_IDX,
+                )
+            self.policy_inference = PortablePolicyInference.from_file(
+                ckpt_path, policy_id=self.profile_a.policy_id
+            )
+            self.policy_checkpoint_path = str(ckpt_path)
+            self._policy_stroke_to_idx = dict(_POL_STROKE_TO_IDX)
+            self._policy_num_classes = int(_POL_NUM_CLASSES)
+            self._policy_history_len = int(_POL_HIST_LEN)
 
     # ------------------------------------------------------------------
     # Interception & Movement
@@ -788,18 +895,51 @@ class RallySimulator:
         balance: float,
         ball_round: int,
         clutch_index: float,
+        score_a: int = 0,
+        score_b: int = 0,
+        set_id: int = 1,
+        rally_history: Optional[Sequence[Tuple[int, float, float, float]]] = None,
     ) -> str:
-        """Sample a tactically realistic ShuttleSet-3D stroke type given state & era profile."""
+        """Sample a tactically realistic ShuttleSet-3D stroke type given state, era profile & optional BC policy."""
         prof = hitter.profile
         _, sy, sz = hit_pos
         depth = abs(sy)
 
+        policy_probs: Optional[Dict[str, float]] = None
+        if self.policy_inference is not None and self.policy_weight > 0.0:
+            feats = _build_policy_features(
+                hitter=hitter,
+                opponent=opponent,
+                hit_pos=hit_pos,
+                balance=balance,
+                score_a=score_a,
+                score_b=score_b,
+                clutch_index=clutch_index,
+                set_id=set_id,
+                ball_round=ball_round,
+                history=rally_history or (),
+                num_classes=self._policy_num_classes,
+                history_len=self._policy_history_len,
+                singles_half_width=self.court.singles_half_width,
+                court_half_length=self.court.half_length,
+            )
+            policy_probs, _ = self.policy_inference.predict_distribution(
+                feats, era_id=prof.policy_id
+            )
+
         if ball_round == 1:
             if prof.long_service_prob is not None:
-                p_long = prof.long_service_prob - 0.03 * clutch_index
-                return "long_service" if self.rng.random() < max(0.03, min(0.55, p_long)) else "short_service"
-            p_long = 0.24 + 0.08 * (prof.rally_control - 1.0) - 0.05 * clutch_index
-            return "long_service" if self.rng.random() < max(0.12, min(0.38, p_long)) else "short_service"
+                p_long = max(0.03, min(0.55, prof.long_service_prob - 0.03 * clutch_index))
+            else:
+                p_long = max(0.12, min(0.38, 0.24 + 0.08 * (prof.rally_control - 1.0) - 0.05 * clutch_index))
+            if policy_probs is not None:
+                p_pol_long = max(0.0, float(policy_probs.get("long_service", 0.0)))
+                p_pol_short = max(0.0, float(policy_probs.get("short_service", 0.0)))
+                p_pol_sum = p_pol_long + p_pol_short
+                if p_pol_sum > 1e-9:
+                    w = self.policy_weight
+                    p_long = (1.0 - w) * p_long + w * (p_pol_long / p_pol_sum)
+            return "long_service" if self.rng.random() < p_long else "short_service"
 
         candidates: Dict[str, float] = {}
 
@@ -863,6 +1003,25 @@ class RallySimulator:
                             rel = sw_map[k] / mean_w
                             mod = max(0.45, min(2.20, 0.55 + 0.45 * rel))
                             candidates[k] *= mod
+
+        if policy_probs is not None:
+            h_raw = {k: max(0.05, candidates[k]) for k in candidates}
+            h_total = sum(h_raw.values())
+            p_raw = {k: max(0.0, float(policy_probs.get(k, 0.0))) for k in candidates}
+            p_total = sum(p_raw.values())
+            w = self.policy_weight
+            if p_total > 1e-9 and h_total > 1e-9:
+                names = list(candidates.keys())
+                weights = [
+                    max(1e-6, (1.0 - w) * (h_raw[k] / h_total) + w * (p_raw[k] / p_total))
+                    for k in names
+                ]
+                return self.rng.choices(names, weights=weights, k=1)[0]
+            if w >= 1.0:
+                valid_non_srv = [k for k in SHOT_SPECS if k not in ("short_service", "long_service")]
+                p_all = [max(0.0, float(policy_probs.get(k, 0.0))) for k in valid_non_srv]
+                if sum(p_all) > 1e-9:
+                    return self.rng.choices(valid_non_srv, weights=p_all, k=1)[0]
 
         names = list(candidates.keys())
         weights = [max(0.05, candidates[k]) for k in names]
@@ -1015,6 +1174,7 @@ class RallySimulator:
         shots_out: List[Dict[str, Any]] = []
         records_out: List[Dict[str, Any]] = []
         segments: List[Dict[str, Any]] = []
+        rally_history: List[Tuple[int, float, float, float]] = []
 
         winner_key: Optional[str] = None
         lose_reason: str = "in_court_winner"
@@ -1034,7 +1194,16 @@ class RallySimulator:
             receiver = players[receiver_key]
 
             shot_type = self._select_shot_type(
-                hitter, receiver, next_hit_pos, next_balance, ball_round, clutch_index
+                hitter,
+                receiver,
+                next_hit_pos,
+                next_balance,
+                ball_round,
+                clutch_index,
+                score_a=score_a,
+                score_b=score_b,
+                set_id=set_id,
+                rally_history=rally_history,
             )
             spec = SHOT_SPECS[shot_type]
             target_xy = self._choose_target_landing(
@@ -1216,6 +1385,12 @@ class RallySimulator:
                 "react": receiver.effective_react(),
             })
 
+            if self._policy_stroke_to_idx:
+                s_idx = self._policy_stroke_to_idx.get(
+                    shot_type, self._policy_stroke_to_idx.get("unknown", self._policy_num_classes - 1)
+                )
+                rally_history.append((s_idx, end_pos[0] * (-hitter.side_sign), abs(end_pos[1]), seg_dur))
+
             hitter.pos = hitter_end_xy
             hitter.balance = min(0.96, hitter.balance + 0.12)
             receiver.pos = receiver_end_xy
@@ -1360,6 +1535,7 @@ class RallySimulator:
         match_id: Optional[str] = None,
         set_id: int = 1,
         include_frames: bool = True,
+        attach_skeleton: Optional[bool] = None,
     ) -> Dict[str, Any]:
         """Simulate a badminton game to `target_points` (or exact `max_rallies`)."""
         if target_points < 1:
@@ -1407,7 +1583,7 @@ class RallySimulator:
                 fatigue_a=fatigue_a,
                 fatigue_b=fatigue_b,
                 frame_offset=frame_offset,
-                include_frames=include_frames,
+                include_frames=include_frames or (self.attach_skeleton if attach_skeleton is None else bool(attach_skeleton)),
             )
             rallies.append(rally_dict)
             all_records.extend(recs)
@@ -1422,7 +1598,7 @@ class RallySimulator:
         )
         winner = "A" if score_a >= score_b else "B"
 
-        return {
+        replay: Dict[str, Any] = {
             "schema_version": "1.0.0",
             "stage": 1,
             "match_id": match_id,
@@ -1447,6 +1623,7 @@ class RallySimulator:
                     "display_name": self.profile_a.display_name,
                     "era_label": self.profile_a.era_label,
                     "handedness": self.profile_a.handedness,
+                    "height_m": self.profile_a.height_m,
                     "side": "near",
                     "jersey_color": self.profile_a.jersey_color,
                     "profile_source": self.profile_a.profile_source,
@@ -1457,6 +1634,7 @@ class RallySimulator:
                     "display_name": self.profile_b.display_name,
                     "era_label": self.profile_b.era_label,
                     "handedness": self.profile_b.handedness,
+                    "height_m": self.profile_b.height_m,
                     "side": "far",
                     "jersey_color": self.profile_b.jersey_color,
                     "profile_source": self.profile_b.profile_source,
@@ -1474,6 +1652,22 @@ class RallySimulator:
             "rallies": rallies,
             "shuttleset_3d_records": all_records,
         }
+        if self.policy_checkpoint_path is not None:
+            replay["policy_checkpoint"] = self.policy_checkpoint_path
+            replay["policy_weight"] = self.policy_weight
+
+        do_attach = self.attach_skeleton if attach_skeleton is None else bool(attach_skeleton)
+        if do_attach:
+            try:
+                from sim.motion.smpl_motion_library import MotionMatcher
+            except ImportError:
+                _root = Path(__file__).resolve().parents[2]
+                if str(_root) not in sys.path:
+                    sys.path.insert(0, str(_root))
+                from sim.motion.smpl_motion_library import MotionMatcher
+            replay = MotionMatcher().attach_to_replay(replay)
+
+        return replay
 
 
 # ---------------------------------------------------------------------------
@@ -1549,6 +1743,23 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Optional custom match_id for exported ShuttleSet-3D records.",
     )
     parser.add_argument(
+        "--policy-checkpoint",
+        type=str,
+        default=None,
+        help="Optional path to policy_checkpoint.json from train_policy_bc.py (PortablePolicyInference).",
+    )
+    parser.add_argument(
+        "--policy-weight",
+        type=float,
+        default=0.5,
+        help="Blend weight in [0.0, 1.0] for policy_checkpoint shot selection vs heuristics (default: 0.5).",
+    )
+    parser.add_argument(
+        "--attach-skeleton",
+        action="store_true",
+        help="Attach Stage-2 SMPL-24 skeleton_a/skeleton_b frames via MotionMatcher in one step.",
+    )
+    parser.add_argument(
         "--out",
         type=str,
         default="replay.json",
@@ -1568,6 +1779,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         fps=args.fps,
         profile_a_json=args.profile_a_json,
         profile_b_json=args.profile_b_json,
+        policy_checkpoint=args.policy_checkpoint,
+        policy_weight=args.policy_weight,
+        attach_skeleton=args.attach_skeleton,
     )
     replay = sim.simulate_match(
         target_points=args.points,
