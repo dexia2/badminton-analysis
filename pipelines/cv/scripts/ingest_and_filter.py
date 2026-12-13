@@ -101,6 +101,7 @@ def run_yt_dlp(
     dry_run: bool,
     max_height: int,
     yt_dlp_bin: str,
+    vcodec_prefix: str = "",
 ) -> tuple[str | None, str | None, str | None, str | None]:
     """Search or download a video using yt-dlp.
 
@@ -110,8 +111,15 @@ def run_yt_dlp(
     if not shutil.which(yt_dlp_bin):
         return None, None, None, f"Binary not found in PATH: {yt_dlp_bin}"
 
+    # Optional codec pin (e.g. "avc1" = H.264) so OpenCV / Colab decoders never hit AV1/VP9.
+    codec_pref = (
+        f"bestvideo[height<={max_height}][vcodec^={vcodec_prefix}]+bestaudio[ext=m4a]/"
+        if vcodec_prefix
+        else ""
+    )
     fmt_selector = (
-        f"bestvideo[height<={max_height}][ext=mp4]+bestaudio[ext=m4a]/"
+        codec_pref
+        + f"bestvideo[height<={max_height}][ext=mp4]+bestaudio[ext=m4a]/"
         f"best[height<={max_height}][ext=mp4]/best[height<={max_height}]/best"
     )
 
@@ -333,6 +341,7 @@ def process_catalog(args: argparse.Namespace) -> dict[str, Any]:
                 dry_run=True,
                 max_height=args.max_height,
                 yt_dlp_bin=args.yt_dlp_bin,
+                vcodec_prefix=args.vcodec_prefix,
             )
             entry.resolved_url = resolved_url
             entry.resolved_title = resolved_title
@@ -351,6 +360,7 @@ def process_catalog(args: argparse.Namespace) -> dict[str, Any]:
                 dry_run=False,
                 max_height=args.max_height,
                 yt_dlp_bin=args.yt_dlp_bin,
+                vcodec_prefix=args.vcodec_prefix,
             )
             entry.resolved_url = resolved_url
             entry.resolved_title = resolved_title
@@ -470,6 +480,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--yt-dlp-bin",
         default="yt-dlp",
         help="Path or command name for yt-dlp binary.",
+    )
+    parser.add_argument(
+        "--vcodec-prefix",
+        default="",
+        help="Prefer video streams whose codec starts with this prefix, e.g. 'avc1' for H.264 (default: no preference).",
     )
     parser.add_argument(
         "--ffprobe-bin",

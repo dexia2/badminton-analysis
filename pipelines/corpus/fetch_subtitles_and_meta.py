@@ -244,6 +244,7 @@ def build_yt_dlp_command(
     sleep_subtitles: float,
     cookies_from_browser: str | None,
     cookies_file: Path | None,
+    auto_subs: str = "all",
 ) -> list[str]:
     target = build_yt_dlp_target(job, max_results=max_results)
     out_template = str(job_out_dir / "%(id)s.%(ext)s")
@@ -252,7 +253,7 @@ def build_yt_dlp_command(
         "--skip-download",
         "--write-info-json",
         "--write-subs",
-        "--write-auto-subs",
+        *(["--write-auto-subs"] if auto_subs == "all" else []),
         "--sub-langs",
         sub_langs,
         "--sub-format",
@@ -275,10 +276,87 @@ def build_yt_dlp_command(
     return cmd
 
 
+def fetch_original_auto_subs(
+    yt_dlp_bin: str,
+    job_out_dir: Path,
+    *,
+    sub_langs: str,
+    sub_format: str,
+    sleep_subtitles: float,
+    cookies_from_browser: str | None,
+    cookies_file: Path | None,
+    timeout_sec: int,
+) -> dict[str, Any]:
+    """Second pass: original-language ASR track only (e.g. ``en-orig``) for videos without manual subs.
+
+    YouTube exposes ~150 machine-translated auto-caption tracks per video; requesting
+    ``ja`` / ``zh-Hans`` from them returns translations of the same ASR text and quickly
+    triggers HTTP 429 on the timedtext endpoint, which then also blocks the original
+    track. Fetching only the ``*-orig`` track keeps one subtitle request per video.
+    """
+    result: dict[str, Any] = {"requested": [], "rate_limited": False, "stderr_tail": ""}
+    for info_path in sorted(job_out_dir.glob("*.info.json")):
+        if _is_playlist_info(info_path):
+            continue
+        try:
+            info = json.loads(info_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        vid = info.get("id") or info_path.name.split(".")[0]
+        have_manual = any(job_out_dir.glob(f"{glob_escape(vid)}.*.vtt")) or any(
+            job_out_dir.glob(f"{glob_escape(vid)}.*.srt")
+        )
+        auto = info.get("automatic_captions") or {}
+        if have_manual or not auto:
+            continue
+        orig = [k for k in auto if k.endswith("-orig")]
+        if not orig and info.get("language") in auto:
+            orig = [info["language"]]
+        if not orig:
+            continue
+        # Fetched even if the original language is outside --sub-langs (e.g. ms/ko commentary).
+        lang = orig[0]
+        cmd = [
+            yt_dlp_bin, "--skip-download", "--write-auto-subs", "--sub-langs", lang,
+            "--sub-format", sub_format, "--no-overwrites", "--no-progress",
+            "--sleep-subtitles", str(sleep_subtitles),
+            "-o", str(job_out_dir / "%(id)s.%(ext)s"),
+        ]
+        if cookies_from_browser:
+            cmd.extend(["--cookies-from-browser", cookies_from_browser])
+        if cookies_file:
+            cmd.extend(["--cookies", str(cookies_file)])
+        cmd.append(info.get("webpage_url") or vid)
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_sec, check=False)
+            err = proc.stderr or ""
+        except subprocess.TimeoutExpired:
+            err = "timeout"
+        result["requested"].append(f"{vid}:{lang}")
+        if "429" in err:
+            result["rate_limited"] = True
+        result["stderr_tail"] = err[-400:]
+    return result
+
+
+def glob_escape(text: str) -> str:
+    return re.sub(r"([*?\[\]])", r"[\1]", text)
+
+
+def _is_playlist_info(path: Path) -> bool:
+    try:
+        with path.open("r", encoding="utf-8") as fh:
+            return json.load(fh).get("_type") == "playlist"
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def collect_job_artifacts(job_out_dir: Path) -> dict[str, list[str]]:
     if not job_out_dir.exists():
         return {"info_json": [], "subtitles": []}
-    info_files = sorted(str(p) for p in job_out_dir.glob("*.info.json"))
+    # Exclude the search/playlist wrapper info.json (written even when every entry fails,
+    # e.g. Bilibili HTTP 412), so that only real per-video metadata marks a job completed.
+    info_files = sorted(str(p) for p in job_out_dir.glob("*.info.json") if not _is_playlist_info(p))
     sub_exts = {".vtt", ".srt", ".ass", ".lrc", ".json3"}
     sub_files = sorted(str(p) for p in job_out_dir.iterdir() if p.is_file() and p.suffix.lower() in sub_exts)
     return {"info_json": info_files, "subtitles": sub_files}
@@ -353,6 +431,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Preferred subtitle format passed to yt-dlp (default: vtt/srt/best).",
     )
     ytdlp_group.add_argument(
+        "--auto-subs",
+        choices=("original", "all", "none"),
+        default="original",
+        help=(
+            "Auto-caption policy: 'original' = only the original-language ASR track (*-orig) for "
+            "videos without manual subs (default; avoids HTTP 429 from ~150 machine-translated tracks), "
+            "'all' = yt-dlp --write-auto-subs for every --sub-langs entry, 'none' = manual subs only."
+        ),
+    )
+    ytdlp_group.add_argument(
         "--yt-dlp-bin",
         default="yt-dlp",
         help="yt-dlp executable name or path (default: yt-dlp).",
@@ -411,6 +499,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=float,
         default=1.5,
         help="Delay in seconds between yt-dlp subtitle requests (default: 1.5).",
+    )
+    rate_group.add_argument(
+        "--rate-limit-backoff",
+        type=float,
+        default=90.0,
+        help="Seconds to pause after a job hits HTTP 429 (default: 90).",
     )
     rate_group.add_argument(
         "--force",
@@ -514,6 +608,7 @@ def main(argv: list[str] | None = None) -> int:
             sleep_subtitles=args.yt_dlp_sleep_subtitles,
             cookies_from_browser=args.cookies_from_browser,
             cookies_file=args.cookies_file,
+            auto_subs=args.auto_subs,
         )
 
         if args.dry_run:
@@ -545,9 +640,23 @@ def main(argv: list[str] | None = None) -> int:
                 timeout=args.timeout_sec,
                 check=False,
             )
+            auto_pass: dict[str, Any] = {}
+            if args.auto_subs == "original" and collect_job_artifacts(job_out_dir)["info_json"]:
+                auto_pass = fetch_original_auto_subs(
+                    args.yt_dlp_bin,
+                    job_out_dir,
+                    sub_langs=args.sub_langs,
+                    sub_format=args.sub_format,
+                    sleep_subtitles=args.yt_dlp_sleep_subtitles,
+                    cookies_from_browser=args.cookies_from_browser,
+                    cookies_file=args.cookies_file,
+                    timeout_sec=args.timeout_sec,
+                )
             artifacts = collect_job_artifacts(job_out_dir)
             ok = proc.returncode == 0 or bool(artifacts["info_json"])
-            status = "completed" if ok else "failed"
+            rate_limited = "HTTP Error 429" in (proc.stderr or "") or bool(auto_pass.get("rate_limited"))
+            # A 429 on subtitles leaves the job retryable (--retry-failed) instead of silently "completed".
+            status = "completed" if ok and not rate_limited else "failed"
             state["jobs"][job.state_key] = {
                 "status": status,
                 "item_id": job.item_id,
@@ -559,12 +668,17 @@ def main(argv: list[str] | None = None) -> int:
                 "returncode": proc.returncode,
                 "artifacts": artifacts,
                 "stderr_tail": (proc.stderr or "")[-600:],
+                "auto_subs_pass": auto_pass,
+                "rate_limited": rate_limited,
             }
             if ok:
                 summary["succeeded"] += 1
             else:
                 summary["failed"] += 1
-                LOG.warning("FAILED %s (rc=%d)", job.state_key, proc.returncode)
+                LOG.warning("FAILED %s (rc=%d, rate_limited=%s)", job.state_key, proc.returncode, rate_limited)
+                if rate_limited and args.rate_limit_backoff > 0:
+                    LOG.info("HTTP 429: backing off %.0fs", args.rate_limit_backoff)
+                    time.sleep(args.rate_limit_backoff)
         except subprocess.TimeoutExpired:
             summary["failed"] += 1
             state["jobs"][job.state_key] = {

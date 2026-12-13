@@ -97,7 +97,17 @@ python3 pipelines/corpus/extract_structured_insights.py \
   --era-hint lin_dan_2012 \
   --output data/corpus/insights_lin_dan.jsonl \
   --dry-run
+
+# 抽出候補を検証・根拠照合（evidence_quote が字幕原文に逐語で含まれるか）・重複排除して knowledge_base.jsonl へマージ
+python3 pipelines/corpus/prepare_extraction_inputs.py --raw-root data/corpus/raw --out-dir data/corpus/clean
+python3 pipelines/corpus/merge_knowledge_base.py \
+  --candidates data/corpus/insights_lin_dan.jsonl \
+  --source-root data/corpus/raw --source-root players \
+  --report data/corpus/merge_report.json          # --dry-run で書き込みなし / --validate-only で既存KB検証のみ
 ```
+
+- YouTube の自動字幕は既定で **元言語 ASR トラック（`*-orig`）のみ**を取得します（`--auto-subs original`）。`ja` / `zh-Hans` の自動翻訳トラックを要求すると timedtext が HTTP 429 を返し、元言語トラックまで取得できなくなるためです。429 に当たったジョブは `failed` として記録されるので `--retry-failed` で再取得してください。
+- Bilibili は Cookie なしの `yt-dlp` 検索が HTTP 412 で失敗します。`--cookies-from-browser chrome` 等を指定するか、BV ID を直接指定してください。
 
 ### 4. Colab 1試合 E2E パイロット
 
@@ -108,6 +118,28 @@ python3 pipelines/corpus/extract_structured_insights.py \
 ```bash
 python3 pipelines/cv/scripts/rally_segmenter.py --synthetic-test --out /tmp/rallies.json
 ```
+
+#### 推奨フロー: ローカルでラリー単位クリップを作成 → Drive 経由で Colab（`PILOT_MODE="colab_bundle"`）
+
+放送映像はサイド・低角・俯瞰・リプレイなど複数カメラが混在します。3D 復元に使える主カメラ（後方高位置の固定画角）だけを切り出して Colab に渡します（大容量ファイルは `work/` 配下、Git 管理外）。
+
+```bash
+# 1) 取得 + ffprobe 品質検証（H.264 指定で OpenCV / Colab 互換）
+python3 pipelines/cv/scripts/ingest_and_filter.py --catalog pipelines/cv/pilot_ingest_catalog.csv \
+  --output-dir work/raw_videos --manifest work/raw_videos/manifest.json --vcodec-prefix avc1
+
+# 2) 主カメラ画角のみのラリー区間抽出（要 opencv-python-headless）
+python3 pipelines/cv/scripts/rally_segmenter.py --video work/raw_videos/LD_2012_OG_F.mp4 --match-id LD_2012_OG_F \
+  --sample-fps 5 --main-view-only --adaptive-activity-factor 0.6 \
+  --signals-cache work/rallies/LD_2012_OG_F_signals.json --output work/rallies/LD_2012_OG_F_rallies.json
+
+# 3) ラリー単位クリップ + manifest + contact sheet（preview/contact_sheet.jpg を目視し、リプレイ等は --exclude）
+python3 pipelines/cv/scripts/build_colab_bundle.py --video work/raw_videos/LD_2012_OG_F.mp4 \
+  --rallies work/rallies/LD_2012_OG_F_rallies.json --ingest-manifest work/raw_videos/manifest.json \
+  --player lin_dan --era lin_dan_2012 --out-dir work/colab_bundle/LD_2012_OG_F
+```
+
+`work/colab_bundle/<match_id>/` を Google Drive の `MyDrive/badminton-analysis/colab_bundle/<match_id>/` にアップロードし、ノートブックで `PILOT_MODE = "colab_bundle"`・`PILOT_MATCH_ID` を設定して上から実行すると、TrackNetV3（＋任意で GVHMR）の結果が `MyDrive/badminton-analysis/colab_outputs/<match_id>/` に保存されます。Stage 4（2D→3D 復元）以降は現状テンプレート実装のため、このモードではスキップされます。
 
 ### 5. QA 異常検知・レビューフロー
 
@@ -155,16 +187,21 @@ badminton-analysis/
 ├── pipelines/
 │   ├── corpus/
 │   │   ├── extract_structured_insights.py     # 字幕・論文要旨からの構造化知見抽出 CLI
-│   │   └── fetch_subtitles_and_meta.py        # YouTube/Bilibili 字幕・メタデータ一括取得 CLI
+│   │   ├── fetch_subtitles_and_meta.py        # YouTube/Bilibili 字幕・メタデータ一括取得 CLI
+│   │   ├── merge_knowledge_base.py            # 抽出知見の検証・根拠照合・重複排除・KB マージ CLI
+│   │   ├── prepare_extraction_inputs.py       # 取得字幕を動画単位で重複排除・整形（抽出入力）
+│   │   └── queries/                           # 技術解説動画の追加検索クエリ・文献記載動画 URL
 │   ├── cv/
 │   │   ├── ARCHITECTURE.md                    # 2D→3D CV パイプライン設計書
 │   │   ├── requirements.txt                   # Colab / GPU 推論環境向け依存パッケージ
+│   │   ├── pilot_ingest_catalog.csv           # Step 3-1 で選定した代表試合の動画 URL（公式チャンネル）
 │   │   ├── notebooks/
 │   │   │   └── e2e_single_match_pilot.ipynb   # Colab 1試合 E2E パイロットノートブック
 │   │   ├── qa_viewer/
 │   │   │   ├── README.md                      # QA ビューワ利用ガイド
 │   │   │   └── index.html                     # CV 出力・異常キュー用ブラウザ QA ビューワ
 │   │   └── scripts/
+│   │       ├── build_colab_bundle.py          # ラリー単位クリップ + manifest の Colab 受け渡しバンドル作成
 │   │       ├── ingest_and_filter.py           # 放送映像取得・解像度/FPS フィルタ
 │   │       ├── qa_anomaly_flagger.py          # ラリー異常スコア算出・QA キュー生成
 │   │       ├── rally_segmenter.py             # 固定カメラ判定・ラリー区間自動分割
