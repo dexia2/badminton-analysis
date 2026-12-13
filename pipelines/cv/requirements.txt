@@ -1,0 +1,58 @@
+# =============================================================================
+# Badminton Broadcast-to-3D CV Pipeline — Core Dependencies & Environment Notes
+# =============================================================================
+#
+# IMPORTANT: DO NOT install all upstream CV repos into a single Python venv.
+# PyTorch-based stages (TrackNetV3, YOLO, GVHMR) and TensorFlow-based stages
+# (Adapted-HitNet) require conflicting CUDA / cuDNN / NumPy / PyTorch3D versions.
+#
+# Recommended Virtualenv Layout (decoupled via JSON / Parquet / NPZ artifacts):
+#   1. .venv-ingest  (Python 3.10+): ingest_and_filter.py, qa_anomaly_flagger.py,
+#                                    scene/court preprocessing (this file).
+#   2. .venv-tracknet (Python 3.9-3.10, PyTorch + CUDA):
+#      Upstream: https://github.com/qaz812345/TrackNetV3
+#      Follow upstream requirements.txt; use --large_video for full matches.
+#   3. .venv-hitnet  (Python 3.10, TensorFlow 2.x / CUDA 12 + LightGBM):
+#      Upstream: https://github.com/raneeng/Adapted-HitNet
+#      Upstream: https://github.com/jhwang7628/monotrack
+#      Keep TensorFlow isolated from PyTorch CUDA 13 / newer cuDNN libraries.
+#   4. .venv-gvhmr   (Python 3.10, PyTorch + PyTorch3D + Hydra + SMPL/ViTPose):
+#      Upstream: https://github.com/zju3dv/GVHMR
+#      Requires SMPL body model files (download separately from smpl.is.tue.mpg.de)
+#      and pre-built PyTorch3D wheels matching your PyTorch + CUDA version.
+#
+# Google Colab GPU Setup Notes:
+#   - Recommended GPU: L4 (24 GB VRAM) or A100 (40 GB) for GVHMR + TrackNetV3;
+#     T4 (16 GB) works for TrackNetV3 (--large_video) and Adapted-HitNet.
+#   - Mount Google Drive for persistent manifests, rally clips, and checkpoints:
+#       from google.colab import drive; drive.mount('/content/drive')
+#   - Install system binaries before running ingest_and_filter.py:
+#       !apt-get update && apt-get install -y ffmpeg
+#       !pip install -U yt-dlp
+#   - Run each stage in its own notebook or conda/venv prefix on Colab to avoid
+#     reinstalling conflicting CUDA/PyTorch/TensorFlow wheels in the same runtime.
+# =============================================================================
+
+# --- Stage 1: Video ingest, probing & scene/rally segmentation ---
+yt-dlp>=2025.1.15
+scenedetect[opencv]>=0.6.4
+
+# --- Stage 2 & 4: Court geometry, Homography, PnP & 3D physics fitting ---
+numpy>=1.26.0,<2.0.0
+scipy>=1.11.0
+opencv-python-headless>=4.9.0.80
+pandas>=2.1.0
+pyarrow>=15.0.0
+
+# --- Stage 3 & 5: Shared vision / tracking utilities (install GPU torch separately) ---
+# Example CUDA wheel:
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121
+ultralytics>=8.2.0
+tqdm>=4.66.0
+pyyaml>=6.0.1
+
+# --- Stage 6: QA anomaly flagging & visualization ---
+# Note: scripts/ingest_and_filter.py and scripts/qa_anomaly_flagger.py use only
+# the Python 3 standard library so they can run in minimal environments without
+# installing heavy ML packages.
+matplotlib>=3.8.0
