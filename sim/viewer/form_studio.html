@@ -1,0 +1,1828 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D Form Studio — 素振りビューア (SMPL-24)</title>
+  <style>
+    :root {
+      --bg: #080d16;
+      --panel: rgba(12, 19, 32, 0.86);
+      --panel-border: rgba(148, 163, 184, 0.18);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --player-a: #e63946;
+      --player-b: #00b4d8;
+      --good: #34d399;
+      --warn: #fbbf24;
+      --bad: #f87171;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, "Hiragino Sans", "Noto Sans JP", sans-serif;
+      user-select: none;
+    }
+    #viewport {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Glassmorphic HUD overlays matching sim/viewer/index.html */
+    .hud-panel {
+      background: var(--panel);
+      border: 1px solid var(--panel-border);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-radius: 12px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    }
+
+    /* Top Bar */
+    #top-bar {
+      position: fixed;
+      top: 14px;
+      left: 14px;
+      right: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      z-index: 20;
+      pointer-events: none;
+      flex-wrap: wrap;
+    }
+    #top-bar > * { pointer-events: auto; }
+
+    .brand-box {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 14px;
+    }
+    .brand-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #38bdf8, #34d399);
+      box-shadow: 0 0 10px #38bdf8;
+    }
+    .brand-title {
+      font-weight: 700;
+      font-size: 13px;
+      letter-spacing: 0.04em;
+    }
+    .brand-sub {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .source-badge {
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      border: 1px solid transparent;
+    }
+    .source-badge.seed {
+      background: rgba(251, 191, 36, 0.16);
+      border-color: rgba(251, 191, 36, 0.45);
+      color: #fcd34d;
+    }
+    .source-badge.real {
+      background: rgba(52, 211, 153, 0.18);
+      border-color: rgba(52, 211, 153, 0.5);
+      color: #6ee7b7;
+    }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      background: rgba(30, 41, 59, 0.72);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      white-space: nowrap;
+    }
+    .btn:hover {
+      background: rgba(51, 65, 85, 0.92);
+      border-color: rgba(148, 163, 184, 0.45);
+    }
+    .btn.active {
+      background: rgba(56, 189, 248, 0.22);
+      border-color: #38bdf8;
+      color: #7dd3fc;
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, #0284c7, #0ea5e9);
+      border-color: rgba(125, 211, 252, 0.4);
+      color: #fff;
+    }
+    .btn-primary:hover {
+      background: linear-gradient(135deg, #0369a1, #0284c7);
+    }
+    .btn-impact {
+      background: rgba(251, 191, 36, 0.18);
+      border-color: rgba(251, 191, 36, 0.5);
+      color: #fde68a;
+    }
+    .btn-impact:hover {
+      background: rgba(251, 191, 36, 0.30);
+    }
+    .divider {
+      width: 1px;
+      height: 20px;
+      background: rgba(148, 163, 184, 0.22);
+      margin: 0 2px;
+    }
+
+    /* Left Panel: Clip & Mode Selector */
+    #left-panel {
+      position: fixed;
+      top: 76px;
+      left: 14px;
+      width: 286px;
+      padding: 14px;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      max-height: calc(100vh - 180px);
+      overflow-y: auto;
+    }
+    .hud-label {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .mode-group {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 5px;
+    }
+    .mode-group .btn {
+      padding: 6px 4px;
+      font-size: 11px;
+      text-align: center;
+    }
+
+    .clip-slot {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 10px;
+      border-radius: 10px;
+      background: rgba(15, 23, 42, 0.65);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+    }
+    .slot-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .slot-title {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .slot-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+    }
+    select.clip-select {
+      width: 100%;
+      background: rgba(15, 23, 42, 0.95);
+      color: var(--text);
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      border-radius: 8px;
+      padding: 7px 8px;
+      font-size: 12px;
+      outline: none;
+      cursor: pointer;
+    }
+    select.clip-select:focus {
+      border-color: var(--accent);
+    }
+    .slot-meta {
+      font-size: 11px;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .ghost-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .ghost-row input[type="range"] {
+      flex: 1;
+      accent-color: var(--accent);
+    }
+
+    /* Right Panel: Live Biomechanics HUD */
+    #bio-hud {
+      position: fixed;
+      top: 76px;
+      right: 14px;
+      width: 300px;
+      padding: 14px;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .time-banner {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      padding: 8px 10px;
+      border-radius: 9px;
+      background: rgba(15, 23, 42, 0.78);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+    }
+    .time-ms {
+      font-size: 22px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0.02em;
+    }
+    .time-ms.at-impact {
+      color: #fde68a;
+      text-shadow: 0 0 12px rgba(251, 191, 36, 0.45);
+    }
+    .impact-pill {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.16);
+      color: #7dd3fc;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+    .impact-pill.hit {
+      background: rgba(251, 191, 36, 0.22);
+      color: #fcd34d;
+    }
+
+    .bio-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+    .bio-table th {
+      text-align: left;
+      font-size: 10px;
+      color: var(--muted);
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      padding: 4px 4px 6px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+    }
+    .bio-table th.num, .bio-table td.num {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+    .bio-table td {
+      padding: 7px 4px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.09);
+    }
+    .bio-table tr:last-child td { border-bottom: none; }
+    .metric-name {
+      color: #cbd5e1;
+      font-weight: 600;
+    }
+    .val-a { color: #fda4af; font-weight: 700; }
+    .val-b { color: #67e8f9; font-weight: 700; }
+    .val-delta { color: var(--muted); font-size: 11px; }
+
+    .foot-legend {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--muted);
+      padding-top: 2px;
+    }
+
+    /* Bottom Playback Dock */
+    #playback-bar {
+      position: fixed;
+      bottom: 14px;
+      left: 14px;
+      right: 14px;
+      padding: 10px 14px;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .scrubber-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+      height: 20px;
+    }
+    #timeline {
+      width: 100%;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    #impact-tick {
+      position: absolute;
+      top: 1px;
+      bottom: 1px;
+      width: 2px;
+      background: #fbbf24;
+      box-shadow: 0 0 8px #fbbf24;
+      pointer-events: none;
+      left: 50%;
+    }
+    .controls-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .ctrl-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .frame-readout {
+      font-size: 11px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      min-width: 110px;
+    }
+
+    /* Drag-and-drop overlay */
+    #drop-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(8, 13, 22, 0.84);
+      border: 2px dashed var(--accent);
+      z-index: 50;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      gap: 10px;
+      pointer-events: none;
+    }
+    #drop-overlay.visible { display: flex; }
+    .drop-title { font-size: 20px; font-weight: 700; color: #7dd3fc; }
+    .drop-sub { font-size: 13px; color: var(--muted); }
+
+    #file-input { display: none; }
+
+    @media (max-width: 960px) {
+      #left-panel { width: 240px; top: 116px; }
+      #bio-hud { width: 250px; top: 116px; }
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="viewport"></div>
+
+  <div id="drop-overlay">
+    <div class="drop-title">Drop form_studio.json here</div>
+    <div class="drop-sub">GVHMR Real または Seed Sample の 3D Form Studio バンドルを読み込みます</div>
+  </div>
+
+  <!-- Top Bar -->
+  <div id="top-bar">
+    <div class="hud-panel brand-box">
+      <div class="brand-dot"></div>
+      <div>
+        <div class="brand-title">3D FORM STUDIO — 素振りビューア</div>
+        <div class="brand-sub" id="bundle-subtitle">SMPL-24 360° Slow-Motion Comparison</div>
+      </div>
+      <span class="source-badge seed" id="global-source-badge">Seed Sample</span>
+    </div>
+
+    <div class="hud-panel top-actions">
+      <button class="btn active" data-cam="threeQuarter">3/4</button>
+      <button class="btn" data-cam="front">Front</button>
+      <button class="btn" data-cam="side">Side</button>
+      <button class="btn" data-cam="rear">Rear</button>
+      <button class="btn" data-cam="top">Top</button>
+      <div class="divider"></div>
+      <button class="btn active" id="btn-trails" title="Toggle Footwork Footprint Trails">Footprints</button>
+      <button class="btn btn-primary" id="btn-upload">Load JSON</button>
+      <input type="file" id="file-input" accept=".json,application/json" />
+    </div>
+  </div>
+
+  <!-- Left Panel: View Modes & Clip Selection -->
+  <div class="hud-panel" id="left-panel">
+    <div>
+      <div class="hud-label">View Mode</div>
+      <div class="mode-group">
+        <button class="btn" data-mode="single">Single</button>
+        <button class="btn active" data-mode="sideBySide">Side-by-Side</button>
+        <button class="btn" data-mode="overlay">Overlay (Ghost)</button>
+      </div>
+    </div>
+
+    <div class="clip-slot">
+      <div class="slot-header">
+        <div class="slot-title">
+          <span class="slot-dot" id="dot-a" style="background: var(--player-a);"></span>
+          <span>Clip A (Primary)</span>
+        </div>
+        <span class="source-badge seed" id="badge-a">Seed Sample</span>
+      </div>
+      <select class="clip-select" id="select-a"></select>
+      <div class="slot-meta" id="meta-a"></div>
+    </div>
+
+    <div class="clip-slot" id="slot-b-wrap">
+      <div class="slot-header">
+        <div class="slot-title">
+          <span class="slot-dot" id="dot-b" style="background: var(--player-b);"></span>
+          <span>Clip B (Compare)</span>
+        </div>
+        <span class="source-badge seed" id="badge-b">Seed Sample</span>
+      </div>
+      <select class="clip-select" id="select-b"></select>
+      <div class="slot-meta" id="meta-b"></div>
+      <div class="ghost-row" id="ghost-opacity-row" style="display: none;">
+        <span>Ghost Opacity</span>
+        <input type="range" id="ghost-opacity" min="0.15" max="0.85" step="0.05" value="0.45" />
+      </div>
+    </div>
+
+    <div style="font-size: 11px; color: var(--muted); line-height: 1.45;">
+      Drag &amp; drop any <code>form_studio.json</code> or pass <code>?bundle=URL</code>.
+      Keys: <code>Space</code> Play, <code>←/→</code> 1-Frame, <code>0</code> Impact.
+    </div>
+  </div>
+
+  <!-- Right Panel: Live Biomechanics HUD -->
+  <div class="hud-panel" id="bio-hud">
+    <div class="hud-label">Live Biomechanics HUD</div>
+    <div class="time-banner">
+      <div class="time-ms" id="hud-time-ms">0 ms</div>
+      <span class="impact-pill hit" id="hud-phase-pill">IMPACT (t=0)</span>
+    </div>
+
+    <table class="bio-table">
+      <thead>
+        <tr>
+          <th>Metric</th>
+          <th class="num" id="th-a">A</th>
+          <th class="num col-b" id="th-b">B</th>
+          <th class="num col-b">Δ</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="metric-name">CoM Height</td>
+          <td class="num val-a" id="m-com-a">—</td>
+          <td class="num val-b col-b" id="m-com-b">—</td>
+          <td class="num val-delta col-b" id="m-com-d">—</td>
+        </tr>
+        <tr>
+          <td class="metric-name">Torso Twist</td>
+          <td class="num val-a" id="m-twist-a">—</td>
+          <td class="num val-b col-b" id="m-twist-b">—</td>
+          <td class="num val-delta col-b" id="m-twist-d">—</td>
+        </tr>
+        <tr>
+          <td class="metric-name">Dom. Elbow</td>
+          <td class="num val-a" id="m-elbow-a">—</td>
+          <td class="num val-b col-b" id="m-elbow-b">—</td>
+          <td class="num val-delta col-b" id="m-elbow-d">—</td>
+        </tr>
+        <tr>
+          <td class="metric-name">Lead Knee</td>
+          <td class="num val-a" id="m-knee-a">—</td>
+          <td class="num val-b col-b" id="m-knee-b">—</td>
+          <td class="num val-delta col-b" id="m-knee-d">—</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="foot-legend">
+      <span id="hud-hand-info">L/R Handedness synced at t=0</span>
+      <span id="hud-fps-info">30 fps</span>
+    </div>
+  </div>
+
+  <!-- Bottom Playback Dock -->
+  <div class="hud-panel" id="playback-bar">
+    <div class="scrubber-wrap">
+      <input type="range" id="timeline" min="-1000" max="1000" step="1" value="0" />
+      <div id="impact-tick" title="Impact (t = 0 ms)"></div>
+    </div>
+    <div class="controls-row">
+      <div class="ctrl-group">
+        <button class="btn btn-primary" id="btn-play">Pause</button>
+        <button class="btn" id="btn-step-back" title="Previous Frame (←)">← 1f</button>
+        <button class="btn" id="btn-step-fwd" title="Next Frame (→)">1f →</button>
+        <button class="btn btn-impact" id="btn-impact" title="Jump to Impact (0)">Jump to Impact (t=0)</button>
+        <button class="btn active" id="btn-loop">Loop: ON</button>
+      </div>
+      <div class="ctrl-group">
+        <span class="hud-label" style="margin: 0 4px 0 0;">Speed</span>
+        <button class="btn" data-speed="0.1">0.1x</button>
+        <button class="btn active" data-speed="0.25">0.25x</button>
+        <button class="btn" data-speed="0.5">0.5x</button>
+        <button class="btn" data-speed="1.0">1.0x</button>
+        <div class="divider"></div>
+        <span class="frame-readout" id="frame-readout">Frame 0 / 0</span>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    // =========================================================================
+    // 1. Canonical SMPL-24 Topology (matching sim/motion/smpl_motion_library.py)
+    // =========================================================================
+    const SMPL_BONE_EDGES = [
+      [0, 1], [0, 2], [0, 3],
+      [1, 4], [4, 7], [7, 10],
+      [2, 5], [5, 8], [8, 11],
+      [3, 6], [6, 9], [9, 12], [12, 15],
+      [9, 13], [13, 16], [16, 18], [18, 20], [20, 22],
+      [9, 14], [14, 17], [17, 19], [19, 21], [21, 23],
+    ];
+    const SMPL_TORSO_JOINTS = new Set([0, 3, 6, 9, 13, 14, 16, 17]);
+    const SMPL_SKIN_JOINTS = new Set([12, 15, 22, 23]);
+    const SMPL_TORSO_EDGES = new Set([0, 1, 2, 9, 10, 11, 13, 14, 18, 19]);
+    const SMPL_RACKET_LEN = 0.675;
+
+    const SMPL_RATIOS = {
+      hip_lat: 0.056, hip_down: 0.036, thigh: 0.245, shin: 0.246, foot: 0.095,
+      spine1: 0.072, spine2: 0.078, spine3: 0.082, neck: 0.068, head: 0.088,
+      collar_lat: 0.042, collar_up: 0.022, shoulder_lat: 0.074, shoulder_down: 0.012,
+      upper_arm: 0.172, forearm: 0.148, hand: 0.055,
+    };
+
+    const COM_WEIGHTS = [
+      [0, 0.26], [3, 0.14], [6, 0.14], [9, 0.10], [12, 0.03], [15, 0.05],
+      [1, 0.04], [2, 0.04], [4, 0.04], [5, 0.04], [7, 0.02], [8, 0.02],
+      [16, 0.02], [17, 0.02], [18, 0.01], [19, 0.01], [20, 0.01], [21, 0.01],
+    ];
+
+    const EDGE_RADII = [
+      [0.044, 0.052], [0.044, 0.052], [0.054, 0.058],
+      [0.036, 0.052], [0.026, 0.036], [0.020, 0.026],
+      [0.036, 0.052], [0.026, 0.036], [0.020, 0.026],
+      [0.056, 0.054], [0.058, 0.056], [0.034, 0.046], [0.030, 0.034],
+      [0.036, 0.042], [0.038, 0.040], [0.028, 0.038], [0.021, 0.028], [0.018, 0.021],
+      [0.036, 0.042], [0.038, 0.040], [0.028, 0.038], [0.021, 0.028], [0.018, 0.021],
+    ];
+
+    const SIDE_OFFSET_X = 1.15;
+    const _upAxis = new THREE.Vector3(0, 1, 0);
+    const _vA = new THREE.Vector3();
+    const _vB = new THREE.Vector3();
+    const _vDir = new THREE.Vector3();
+    const _vMid = new THREE.Vector3();
+
+    // =========================================================================
+    // 2. Built-in SMPL-24 Seed Sample Synthesizer (Lin Dan & Wang Shixian)
+    // =========================================================================
+    const vAdd = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+    const vSub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    const vScale = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
+    const vDot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const vCross = (a, b) => [
+      a[1] * b[2] - a[2] * b[1],
+      a[2] * b[0] - a[0] * b[2],
+      a[0] * b[1] - a[1] * b[0],
+    ];
+    const vNorm = (a) => Math.hypot(a[0], a[1], a[2]);
+    const vUnit = (a, fb = [0, 0, 1]) => {
+      const n = vNorm(a);
+      return n < 1e-9 ? fb : [a[0] / n, a[1] / n, a[2] / n];
+    };
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    const smoothstep = (u) => {
+      const c = clamp(u, 0, 1);
+      return c * c * (3 - 2 * c);
+    };
+
+    function rotAxisAngle(v, axis, ang) {
+      if (Math.abs(ang) < 1e-9) return v;
+      const k = vUnit(axis);
+      const c = Math.cos(ang);
+      const s = Math.sin(ang);
+      const kxv = vCross(k, v);
+      const kdv = vDot(k, v);
+      return [
+        v[0] * c + kxv[0] * s + k[0] * kdv * (1 - c),
+        v[1] * c + kxv[1] * s + k[1] * kdv * (1 - c),
+        v[2] * c + kxv[2] * s + k[2] * kdv * (1 - c),
+      ];
+    }
+
+    function solveTwoBoneIK(root, target, l1, l2, poleHint) {
+      const diff = vSub(target, root);
+      const dist = vNorm(diff);
+      const d = clamp(dist, Math.abs(l1 - l2) + 1e-4, l1 + l2 - 1e-4);
+      const u = vUnit(diff, [0, 0, -1]);
+      let pOrtho = vSub(poleHint, vScale(u, vDot(poleHint, u)));
+      if (vNorm(pOrtho) < 1e-5) {
+        const alt = Math.abs(u[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+        pOrtho = vCross(u, alt);
+      }
+      const pDir = vUnit(pOrtho);
+      const cosA = clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1);
+      const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
+      const mid = vAdd(root, vAdd(vScale(u, l1 * cosA), vScale(pDir, l1 * sinA)));
+      const end = vAdd(root, vScale(u, d));
+      return [mid, end];
+    }
+
+    function angleDeg3Pt(a, b, c) {
+      const u = vUnit(vSub(a, b), [1, 0, 0]);
+      const v = vUnit(vSub(c, b), [-1, 0, 0]);
+      return Math.acos(clamp(vDot(u, v), -1, 1)) * (180 / Math.PI);
+    }
+
+    function computeTelemetry(joints, handedness) {
+      let zSum = 0;
+      for (const [idx, w] of COM_WEIGHTS) zSum += joints[idx][2] * w;
+      const hx = joints[2][0] - joints[1][0];
+      const hy = joints[2][1] - joints[1][1];
+      const sx = joints[17][0] - joints[16][0];
+      const sy = joints[17][1] - joints[16][1];
+      let diff = Math.atan2(sy, sx) - Math.atan2(hy, hx);
+      while (diff > Math.PI) diff -= 2 * Math.PI;
+      while (diff < -Math.PI) diff += 2 * Math.PI;
+
+      const isLeft = handedness === 'left';
+      const domElbow = isLeft
+        ? angleDeg3Pt(joints[16], joints[18], joints[20])
+        : angleDeg3Pt(joints[17], joints[19], joints[21]);
+      const leadKnee = isLeft
+        ? angleDeg3Pt(joints[1], joints[4], joints[7])
+        : angleDeg3Pt(joints[2], joints[5], joints[8]);
+
+      return {
+        com_height_m: Number(Math.max(0, zSum).toFixed(3)),
+        torso_twist_deg: Number((diff * 180 / Math.PI).toFixed(1)),
+        dominant_elbow_deg: Number(domElbow.toFixed(1)),
+        lead_knee_deg: Number(leadKnee.toFixed(1)),
+        left_foot_grounded: joints[10][2] <= 0.065 || joints[7][2] <= 0.11,
+        right_foot_grounded: joints[11][2] <= 0.065 || joints[8][2] <= 0.11,
+      };
+    }
+
+    function buildSeedSMPL24Frame(spec, phase) {
+      const h = spec.height_m;
+      const isLeft = spec.handedness === 'left';
+      const domSign = isLeft ? -1 : 1;
+      const u = clamp(phase, 0, 1);
+
+      const prepW = Math.exp(-Math.pow((u - 0.24) / 0.17, 2));
+      const impactW = Math.exp(-Math.pow((u - 0.50) / 0.14, 2));
+      const followW = Math.exp(-Math.pow((u - 0.78) / 0.18, 2));
+
+      let rx = 0;
+      let ry = 0;
+      if (u <= 0.5) {
+        const s = smoothstep(u / 0.5);
+        rx = spec.approachXY[0] * (1 - s);
+        ry = spec.approachXY[1] * (1 - s);
+      } else {
+        const s = smoothstep((u - 0.5) / 0.5);
+        rx = spec.recoverXY[0] * s;
+        ry = spec.recoverXY[1] * s;
+      }
+
+      const standZ = 0.525 * h;
+      let pelvisZ = standZ - 0.06 * h;
+      let yaw = 0;
+      let pitch = 0.14;
+      let roll = 0;
+      let twist = 0;
+      let lFoot = [rx - 0.18 * h, ry + 0.05, 0.02];
+      let rFoot = [rx + 0.18 * h, ry - 0.05, 0.02];
+      let domHand = [rx + domSign * 0.22 * h, ry + 0.25 * h, 0.65 * h];
+      let offHand = [rx - domSign * 0.22 * h, ry + 0.20 * h, 0.62 * h];
+      let racketDir = vUnit([0, 0.55, 0.83]);
+
+      if (spec.category === 'clear') {
+        const hop = Math.sin(Math.PI * clamp((u - 0.28) / 0.44, 0, 1));
+        const jumpH = spec.player_id === 'lin_dan' ? 0.24 : 0.16;
+        pelvisZ = standZ - 0.08 * h * prepW + jumpH * hop - 0.07 * h * followW;
+        yaw = domSign * (-0.52 * prepW + 0.08 * impactW + 0.36 * followW);
+        pitch = -0.14 * prepW + 0.10 * impactW + 0.24 * followW;
+        roll = -domSign * (0.16 * impactW);
+        twist = domSign * (-0.58 * prepW + 0.18 * impactW + 0.52 * followW);
+
+        const footLift = Math.max(0, jumpH * hop - 0.03);
+        const scissor = (u - 0.5) * 0.46;
+        lFoot = [rx - 0.17 * h, ry + (isLeft ? scissor : -scissor), 0.02 + footLift];
+        rFoot = [rx + 0.17 * h, ry + (isLeft ? -scissor : scissor), 0.02 + footLift];
+
+        const prepHand = [rx + domSign * 0.28 * h, ry - 0.18 * h, 0.94 * h];
+        const impHand = [rx + domSign * 0.16 * h, ry + 0.14 * h, 1.19 * h + jumpH];
+        const folHand = [rx - domSign * 0.22 * h, ry + 0.34 * h, 0.66 * h];
+        domHand = u < 0.5
+          ? vAdd(vScale(prepHand, 1 - smoothstep(u / 0.5)), vScale(impHand, smoothstep(u / 0.5)))
+          : vAdd(vScale(impHand, 1 - smoothstep((u - 0.5) / 0.5)), vScale(folHand, smoothstep((u - 0.5) / 0.5)));
+        offHand = [rx - domSign * (0.24 * h), ry + 0.26 * h * prepW - 0.12 * h * followW, 0.88 * h * prepW + 0.56 * h * (1 - prepW)];
+        racketDir = vUnit([
+          domSign * (0.28 * prepW - 0.12 * impactW - 0.42 * followW),
+          -0.45 * prepW + 0.36 * impactW + 0.85 * followW,
+          0.35 * prepW + 0.92 * impactW - 0.28 * followW,
+        ]);
+      } else if (spec.category === 'under_pressure') {
+        const lunge = Math.sin(Math.PI * clamp((u - 0.12) / 0.78, 0, 1));
+        pelvisZ = standZ - (0.22 * h) * lunge;
+        yaw = -domSign * (0.78 * lunge);
+        pitch = 0.42 * lunge + 0.12;
+        roll = -domSign * 0.24 * lunge;
+        twist = -domSign * (0.62 * prepW - 0.48 * followW);
+
+        const strideFwd = 0.48 * h * lunge;
+        const strideLat = -domSign * 0.28 * h * lunge;
+        if (isLeft) {
+          lFoot = [rx - 0.14 * h + strideLat, ry + strideFwd, 0.02];
+          rFoot = [rx + 0.24 * h - strideLat * 0.5, ry - 0.34 * h * lunge, 0.02];
+        } else {
+          rFoot = [rx + 0.14 * h + strideLat, ry + strideFwd, 0.02];
+          lFoot = [rx - 0.24 * h - strideLat * 0.5, ry - 0.34 * h * lunge, 0.02];
+        }
+
+        const prepHand = [rx - domSign * 0.10 * h, ry + 0.12 * h, 0.52 * h];
+        const impHand = [rx - domSign * 0.42 * h, ry + 0.44 * h, 0.46 * h];
+        const folHand = [rx - domSign * 0.30 * h, ry + 0.48 * h, 0.78 * h];
+        domHand = u < 0.5
+          ? vAdd(vScale(prepHand, 1 - smoothstep(u / 0.5)), vScale(impHand, smoothstep(u / 0.5)))
+          : vAdd(vScale(impHand, 1 - smoothstep((u - 0.5) / 0.5)), vScale(folHand, smoothstep((u - 0.5) / 0.5)));
+        offHand = [rx + domSign * 0.38 * h * lunge, ry - 0.28 * h * lunge, 0.64 * h];
+        racketDir = vUnit([
+          -domSign * (0.68 * impactW + 0.35 * followW),
+          0.52 * impactW + 0.62 * followW,
+          -0.24 * prepW + 0.32 * impactW + 0.74 * followW,
+        ]);
+      } else {
+        const crouch = Math.sin(Math.PI * clamp((u - 0.08) / 0.84, 0, 1));
+        pelvisZ = standZ - 0.17 * h * crouch;
+        yaw = domSign * (0.14 * prepW - 0.20 * followW);
+        pitch = 0.34 * crouch + 0.10;
+        roll = domSign * 0.08 * impactW;
+        twist = domSign * (0.28 * prepW - 0.30 * followW);
+
+        const stanceW = (0.24 + 0.10 * crouch) * h;
+        lFoot = [rx - stanceW, ry + (isLeft ? 0.14 * crouch : -0.06 * crouch), 0.02];
+        rFoot = [rx + stanceW, ry + (isLeft ? -0.06 * crouch : 0.14 * crouch), 0.02];
+
+        const prepHand = [rx + domSign * 0.18 * h, ry + 0.28 * h, 0.48 * h];
+        const impHand = [rx + domSign * 0.24 * h, ry + 0.44 * h, 0.54 * h];
+        const folHand = [rx - domSign * 0.08 * h, ry + 0.48 * h, 0.66 * h];
+        domHand = u < 0.5
+          ? vAdd(vScale(prepHand, 1 - smoothstep(u / 0.5)), vScale(impHand, smoothstep(u / 0.5)))
+          : vAdd(vScale(impHand, 1 - smoothstep((u - 0.5) / 0.5)), vScale(folHand, smoothstep((u - 0.5) / 0.5)));
+        offHand = [rx - domSign * 0.28 * h, ry + 0.24 * h, 0.52 * h];
+        racketDir = vUnit([
+          domSign * (0.20 * prepW - 0.35 * followW),
+          0.86,
+          0.22 * prepW + 0.44 * impactW + 0.58 * followW,
+        ]);
+      }
+
+      const R = SMPL_RATIOS;
+      const pelFwd = [Math.sin(yaw), Math.cos(yaw), 0];
+      const pelRight = [Math.cos(yaw), -Math.sin(yaw), 0];
+      const pelUp = [0, 0, 1];
+
+      let upT = rotAxisAngle(pelUp, pelRight, pitch);
+      upT = rotAxisAngle(upT, pelFwd, roll);
+      upT = vUnit(upT);
+      let fwdT = rotAxisAngle(pelFwd, pelRight, pitch);
+      fwdT = vUnit(fwdT);
+      let rightT = vUnit(vCross(fwdT, upT));
+
+      const pelvis = [rx, ry, pelvisZ];
+      const lHip = vAdd(pelvis, vAdd(vScale(pelRight, -R.hip_lat * h), [0, 0, -R.hip_down * h]));
+      const rHip = vAdd(pelvis, vAdd(vScale(pelRight, R.hip_lat * h), [0, 0, -R.hip_down * h]));
+
+      const spine1 = vAdd(pelvis, vScale(upT, R.spine1 * h));
+      const spine2 = vAdd(spine1, vScale(upT, R.spine2 * h));
+      const spine3 = vAdd(spine2, vScale(upT, R.spine3 * h));
+
+      const shRight = vUnit(rotAxisAngle(rightT, upT, twist));
+      const shFwd = vUnit(vCross(upT, shRight));
+      const neck = vAdd(spine3, vScale(upT, R.neck * h));
+      const head = vAdd(neck, vAdd(vScale(upT, R.head * h), vScale(shFwd, 0.02 * h)));
+
+      const lCollar = vAdd(spine3, vAdd(vScale(shRight, -R.collar_lat * h), vScale(upT, R.collar_up * h)));
+      const rCollar = vAdd(spine3, vAdd(vScale(shRight, R.collar_lat * h), vScale(upT, R.collar_up * h)));
+      const lShoulder = vAdd(lCollar, vAdd(vScale(shRight, -R.shoulder_lat * h), vScale(upT, -R.shoulder_down * h)));
+      const rShoulder = vAdd(rCollar, vAdd(vScale(shRight, R.shoulder_lat * h), vScale(upT, -R.shoulder_down * h)));
+
+      const lAnkleTarget = [lFoot[0], lFoot[1], Math.max(0.055, lFoot[2] + 0.04)];
+      const rAnkleTarget = [rFoot[0], rFoot[1], Math.max(0.055, rFoot[2] + 0.04)];
+      const [lKnee, lAnkle] = solveTwoBoneIK(lHip, lAnkleTarget, R.thigh * h, R.shin * h, vAdd(pelFwd, vScale(pelRight, -0.25)));
+      const [rKnee, rAnkle] = solveTwoBoneIK(rHip, rAnkleTarget, R.thigh * h, R.shin * h, vAdd(pelFwd, vScale(pelRight, 0.25)));
+      const lToe = vAdd(lAnkle, vAdd(vScale(pelFwd, R.foot * h), [0, 0, -0.045]));
+      const rToe = vAdd(rAnkle, vAdd(vScale(pelFwd, R.foot * h), [0, 0, -0.045]));
+      lToe[2] = Math.max(0.0, lToe[2]);
+      rToe[2] = Math.max(0.0, rToe[2]);
+
+      const lTarget = isLeft ? domHand : offHand;
+      const rTarget = isLeft ? offHand : domHand;
+      const lPole = vAdd(vScale(shRight, -0.7), vAdd(vScale(shFwd, -0.35), [0, 0, -0.55]));
+      const rPole = vAdd(vScale(shRight, 0.7), vAdd(vScale(shFwd, -0.35), [0, 0, -0.55]));
+      const [lElbow, lWrist] = solveTwoBoneIK(lShoulder, lTarget, R.upper_arm * h, R.forearm * h, lPole);
+      const [rElbow, rWrist] = solveTwoBoneIK(rShoulder, rTarget, R.upper_arm * h, R.forearm * h, rPole);
+      const lHand = vAdd(lWrist, vScale(vUnit(vSub(lWrist, lElbow)), R.hand * h));
+      const rHand = vAdd(rWrist, vScale(vUnit(vSub(rWrist, rElbow)), R.hand * h));
+
+      const joints = [
+        pelvis, lHip, rHip, spine1, lKnee, rKnee, spine2, lAnkle, rAnkle, spine3,
+        lToe, rToe, neck, lCollar, rCollar, head, lShoulder, rShoulder,
+        lElbow, rElbow, lWrist, rWrist, lHand, rHand,
+      ];
+
+      const minFootZ = Math.min(joints[7][2], joints[8][2], joints[10][2], joints[11][2]);
+      if (minFootZ < 0) {
+        for (const p of joints) p[2] -= minFootZ;
+      }
+
+      const grip = isLeft ? joints[22] : joints[23];
+      const tip = vAdd(grip, vScale(racketDir, SMPL_RACKET_LEN));
+
+      return {
+        joints,
+        racket_grip: grip,
+        racket_tip: tip,
+        telemetry: computeTelemetry(joints, spec.handedness),
+      };
+    }
+
+    function generateEmbeddedSeedBundle() {
+      const fps = 30;
+      const numFrames = 61;
+      const impactFrame = 30;
+
+      const specs = [
+        {
+          clip_id: 'lin_dan_clear_seed',
+          player_id: 'lin_dan',
+          display_name: '林丹 (Lin Dan)',
+          short_name: 'Lin Dan',
+          handedness: 'left',
+          height_m: 1.78,
+          color: '#e63946',
+          category: 'clear',
+          category_label: 'クリア (Clear)',
+          approachXY: [0.34, 0.58],
+          recoverXY: [0.12, 0.44],
+        },
+        {
+          clip_id: 'lin_dan_under_pressure_seed',
+          player_id: 'lin_dan',
+          display_name: '林丹 (Lin Dan)',
+          short_name: 'Lin Dan',
+          handedness: 'left',
+          height_m: 1.78,
+          color: '#e63946',
+          category: 'under_pressure',
+          category_label: '追い込まれ (Under Pressure)',
+          approachXY: [-0.55, 0.46],
+          recoverXY: [-0.28, 0.42],
+        },
+        {
+          clip_id: 'lin_dan_smash_receive_seed',
+          player_id: 'lin_dan',
+          display_name: '林丹 (Lin Dan)',
+          short_name: 'Lin Dan',
+          handedness: 'left',
+          height_m: 1.78,
+          color: '#e63946',
+          category: 'smash_receive',
+          category_label: 'スマッシュレシーブ (Smash Receive)',
+          approachXY: [0.16, 0.24],
+          recoverXY: [0.05, 0.18],
+        },
+        {
+          clip_id: 'wang_shixian_clear_seed',
+          player_id: 'wang_shixian',
+          display_name: '王適嫻 (Wang Shixian)',
+          short_name: 'Wang Shixian',
+          handedness: 'right',
+          height_m: 1.68,
+          color: '#00b4d8',
+          category: 'clear',
+          category_label: 'クリア (Clear)',
+          approachXY: [-0.30, 0.54],
+          recoverXY: [-0.10, 0.40],
+        },
+        {
+          clip_id: 'wang_shixian_under_pressure_seed',
+          player_id: 'wang_shixian',
+          display_name: '王適嫻 (Wang Shixian)',
+          short_name: 'Wang Shixian',
+          handedness: 'right',
+          height_m: 1.68,
+          color: '#00b4d8',
+          category: 'under_pressure',
+          category_label: '追い込まれ (Under Pressure)',
+          approachXY: [0.52, 0.44],
+          recoverXY: [0.24, 0.38],
+        },
+        {
+          clip_id: 'wang_shixian_smash_receive_seed',
+          player_id: 'wang_shixian',
+          display_name: '王適嫻 (Wang Shixian)',
+          short_name: 'Wang Shixian',
+          handedness: 'right',
+          height_m: 1.68,
+          color: '#00b4d8',
+          category: 'smash_receive',
+          category_label: 'スマッシュレシーブ (Smash Receive)',
+          approachXY: [-0.14, 0.22],
+          recoverXY: [-0.04, 0.16],
+        },
+      ];
+
+      const clips = specs.map((spec) => {
+        const frames = [];
+        for (let f = 0; f < numFrames; f++) {
+          const phase = f / (numFrames - 1);
+          const built = buildSeedSMPL24Frame(spec, phase);
+          frames.push({
+            frame: f,
+            t_ms: Number(((f - impactFrame) / fps * 1000).toFixed(1)),
+            joints: built.joints,
+            racket_grip: built.racket_grip,
+            racket_tip: built.racket_tip,
+            telemetry: built.telemetry,
+          });
+        }
+        return {
+          clip_id: spec.clip_id,
+          player_id: spec.player_id,
+          display_name: spec.display_name,
+          short_name: spec.short_name,
+          handedness: spec.handedness,
+          color: spec.color,
+          category: spec.category,
+          category_label: spec.category_label,
+          source_type: 'seed_sample',
+          fps,
+          num_frames: numFrames,
+          impact_frame: impactFrame,
+          frames,
+        };
+      });
+
+      return {
+        schema_version: '1.0.0',
+        format: 'badminton_form_studio_v1',
+        title: 'Lin Dan vs Wang Shixian — 3D Form Studio (Built-in Seed)',
+        clips,
+      };
+    }
+
+    // =========================================================================
+    // 3. Three.js Clean Dark Studio Scene
+    // =========================================================================
+    const viewport = document.getElementById('viewport');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x080d16);
+    scene.fog = new THREE.FogExp2(0x080d16, 0.038);
+
+    const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.05, 80);
+    camera.position.set(2.8, 2.0, 3.6);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.12;
+    viewport.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.07;
+    controls.target.set(0, 1.05, 0);
+    controls.minDistance = 1.2;
+    controls.maxDistance = 14.0;
+    controls.maxPolarAngle = Math.PI * 0.495;
+
+    scene.add(new THREE.HemisphereLight(0xdbeafe, 0x0f172a, 0.72));
+
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.65);
+    keyLight.position.set(3.5, 6.5, 4.0);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.camera.near = 1;
+    keyLight.shadow.camera.far = 20;
+    keyLight.shadow.camera.left = -4.5;
+    keyLight.shadow.camera.right = 4.5;
+    keyLight.shadow.camera.top = 4.5;
+    keyLight.shadow.camera.bottom = -4.5;
+    keyLight.shadow.bias = -0.0005;
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.85);
+    rimLight.position.set(-4.0, 4.0, -4.5);
+    scene.add(rimLight);
+
+    const fillLight = new THREE.DirectionalLight(0xf8fafc, 0.45);
+    fillLight.position.set(-3.0, 2.2, 3.5);
+    scene.add(fillLight);
+
+    // Clean Dark Studio Floor + Metric Grid (no court clutter)
+    const floorMesh = new THREE.Mesh(
+      new THREE.CircleGeometry(14, 72),
+      new THREE.MeshStandardMaterial({ color: 0x0b1220, roughness: 0.82, metalness: 0.14 })
+    );
+    floorMesh.rotation.x = -Math.PI / 2;
+    floorMesh.receiveShadow = true;
+    scene.add(floorMesh);
+
+    const minorGrid = new THREE.GridHelper(12, 48, 0x1e293b, 0x111a2c);
+    minorGrid.position.y = 0.002;
+    scene.add(minorGrid);
+
+    const majorGrid = new THREE.GridHelper(12, 12, 0x334155, 0x1e293b);
+    majorGrid.position.y = 0.004;
+    scene.add(majorGrid);
+
+    function createOriginMarker(colorHex) {
+      const grp = new THREE.Group();
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.32, 0.35, 48),
+        new THREE.MeshBasicMaterial({
+          color: colorHex,
+          transparent: true,
+          opacity: 0.38,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.006;
+      grp.add(ring);
+
+      const crossGeo = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(-0.22, 0.007, 0), new THREE.Vector3(0.22, 0.007, 0),
+        new THREE.Vector3(0, 0.007, -0.22), new THREE.Vector3(0, 0.007, 0.22),
+      ]);
+      grp.add(new THREE.LineSegments(
+        crossGeo,
+        new THREE.LineBasicMaterial({ color: colorHex, transparent: true, opacity: 0.45 })
+      ));
+      scene.add(grp);
+      return grp;
+    }
+
+    const originA = createOriginMarker(0xe63946);
+    const originB = createOriginMarker(0x00b4d8);
+
+    // =========================================================================
+    // 4. Articulated SMPL-24 Figure (Tapered Capsules + Joints + Racket)
+    // =========================================================================
+    function createStudioFigure(initialColorHex) {
+      const root = new THREE.Group();
+      scene.add(root);
+
+      const jerseyMat = new THREE.MeshStandardMaterial({
+        color: initialColorHex,
+        roughness: 0.36,
+        metalness: 0.16,
+        emissive: initialColorHex,
+        emissiveIntensity: 0.14,
+      });
+      const limbMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.40, metalness: 0.22 });
+      const jointMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.32, metalness: 0.28 });
+      const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c27d, roughness: 0.50 });
+      const racketShaftMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.72, roughness: 0.22 });
+      const racketFrameMat = new THREE.MeshStandardMaterial({
+        color: initialColorHex,
+        emissive: initialColorHex,
+        emissiveIntensity: 0.28,
+        roughness: 0.28,
+        metalness: 0.4,
+      });
+      const racketStringMat = new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.22,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+
+      const allMats = [jerseyMat, limbMat, jointMat, skinMat, racketShaftMat, racketFrameMat];
+
+      const shadowDisc = new THREE.Mesh(
+        new THREE.CircleGeometry(0.40, 28),
+        new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.38, depthWrite: false })
+      );
+      shadowDisc.rotation.x = -Math.PI / 2;
+      shadowDisc.position.y = 0.005;
+      root.add(shadowDisc);
+
+      const jointMeshes = [];
+      for (let i = 0; i < 24; i++) {
+        let r = 0.036;
+        if (i === 15) r = 0.112;
+        else if (i === 0 || i === 9) r = 0.056;
+        else if (i === 1 || i === 2 || i === 16 || i === 17) r = 0.046;
+        else if (i === 4 || i === 5 || i === 18 || i === 19) r = 0.039;
+        else if (i === 10 || i === 11 || i === 22 || i === 23) r = 0.030;
+
+        const mat = SMPL_SKIN_JOINTS.has(i) ? skinMat : (SMPL_TORSO_JOINTS.has(i) ? jerseyMat : jointMat);
+        const mesh = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 16), mat);
+        mesh.castShadow = true;
+        root.add(mesh);
+        jointMeshes.push(mesh);
+      }
+
+      const boneMeshes = [];
+      for (let eIdx = 0; eIdx < SMPL_BONE_EDGES.length; eIdx++) {
+        const isTorso = SMPL_TORSO_EDGES.has(eIdx);
+        const [rTop, rBot] = EDGE_RADII[eIdx] || [0.025, 0.030];
+        const mesh = new THREE.Mesh(
+          new THREE.CylinderGeometry(rTop, rBot, 1.0, 14),
+          isTorso ? jerseyMat : limbMat
+        );
+        mesh.castShadow = true;
+        root.add(mesh);
+        boneMeshes.push(mesh);
+      }
+
+      const racketGroup = new THREE.Group();
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.011, 0.44, 10), racketShaftMat);
+      shaft.position.y = 0.22;
+      shaft.castShadow = true;
+      racketGroup.add(shaft);
+
+      const frame = new THREE.Mesh(new THREE.TorusGeometry(0.115, 0.010, 10, 28), racketFrameMat);
+      frame.scale.set(0.84, 1.12, 1.0);
+      frame.position.y = 0.555;
+      frame.castShadow = true;
+      racketGroup.add(frame);
+
+      const strings = new THREE.Mesh(new THREE.CircleGeometry(0.11, 22), racketStringMat);
+      strings.scale.set(0.84, 1.12, 1.0);
+      strings.position.y = 0.555;
+      racketGroup.add(strings);
+      root.add(racketGroup);
+
+      const trailGroup = new THREE.Group();
+      root.add(trailGroup);
+
+      function clearTrails() {
+        while (trailGroup.children.length > 0) {
+          const ch = trailGroup.children.pop();
+          if (ch.geometry) ch.geometry.dispose();
+          if (ch.material) ch.material.dispose();
+        }
+      }
+
+      function rebuildTrails(clip, colorHex) {
+        clearTrails();
+        if (!clip || !clip.frames || clip.frames.length < 2) return;
+
+        const leftPts = [];
+        const rightPts = [];
+        const padGeo = new THREE.CircleGeometry(0.075, 16);
+        const leftPadMat = new THREE.MeshBasicMaterial({
+          color: colorHex, transparent: true, opacity: 0.34, side: THREE.DoubleSide, depthWrite: false,
+        });
+        const rightPadMat = new THREE.MeshBasicMaterial({
+          color: 0xf8fafc, transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false,
+        });
+
+        let lastL = null;
+        let lastR = null;
+        for (const fr of clip.frames) {
+          const lf = fr.joints[10];
+          const rf = fr.joints[11];
+          const lp = new THREE.Vector3(lf[0], 0.012, -lf[1]);
+          const rp = new THREE.Vector3(rf[0], 0.012, -rf[1]);
+          leftPts.push(lp);
+          rightPts.push(rp);
+
+          const tel = fr.telemetry || {};
+          if (tel.left_foot_grounded && (!lastL || lastL.distanceTo(lp) > 0.14)) {
+            const pad = new THREE.Mesh(padGeo, leftPadMat);
+            pad.rotation.x = -Math.PI / 2;
+            pad.position.set(lp.x, 0.008, lp.z);
+            trailGroup.add(pad);
+            lastL = lp.clone();
+          }
+          if (tel.right_foot_grounded && (!lastR || lastR.distanceTo(rp) > 0.14)) {
+            const pad = new THREE.Mesh(padGeo, rightPadMat);
+            pad.rotation.x = -Math.PI / 2;
+            pad.position.set(rp.x, 0.008, rp.z);
+            trailGroup.add(pad);
+            lastR = rp.clone();
+          }
+        }
+
+        trailGroup.add(
+          new THREE.Line(
+            new THREE.BufferGeometry().setFromPoints(leftPts),
+            new THREE.LineBasicMaterial({ color: colorHex, transparent: true, opacity: 0.72 })
+          ),
+          new THREE.Line(
+            new THREE.BufferGeometry().setFromPoints(rightPts),
+            new THREE.LineBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.55 })
+          )
+        );
+      }
+
+      function setStyle(colorHex, ghostMode, ghostOpacity) {
+        const col = new THREE.Color(colorHex);
+        jerseyMat.color.copy(col);
+        jerseyMat.emissive.copy(col);
+        racketFrameMat.color.copy(col);
+        racketFrameMat.emissive.copy(col);
+
+        const op = ghostMode ? ghostOpacity : 1.0;
+        for (const m of allMats) {
+          m.transparent = ghostMode;
+          m.opacity = op;
+          m.depthWrite = !ghostMode;
+          m.needsUpdate = true;
+        }
+        racketStringMat.opacity = ghostMode ? ghostOpacity * 0.35 : 0.22;
+        shadowDisc.visible = !ghostMode;
+        for (const jm of jointMeshes) jm.castShadow = !ghostMode;
+        for (const bm of boneMeshes) bm.castShadow = !ghostMode;
+      }
+
+      function applyPose(pose, offsetX) {
+        if (!pose || !pose.joints || pose.joints.length < 24) return;
+        root.position.set(offsetX, 0, 0);
+        const pts = pose.joints;
+
+        for (let i = 0; i < 24; i++) {
+          const p = pts[i];
+          jointMeshes[i].position.set(p[0], p[2], -p[1]);
+        }
+
+        for (let eIdx = 0; eIdx < SMPL_BONE_EDGES.length; eIdx++) {
+          const [aIdx, bIdx] = SMPL_BONE_EDGES[eIdx];
+          const pa = pts[aIdx];
+          const pb = pts[bIdx];
+          _vA.set(pa[0], pa[2], -pa[1]);
+          _vB.set(pb[0], pb[2], -pb[1]);
+          _vMid.addVectors(_vA, _vB).multiplyScalar(0.5);
+          _vDir.subVectors(_vB, _vA);
+          const len = _vDir.length();
+          const bone = boneMeshes[eIdx];
+          bone.position.copy(_vMid);
+          bone.scale.set(1, Math.max(len, 1e-4), 1);
+          if (len > 1e-5) {
+            _vDir.divideScalar(len);
+            bone.quaternion.setFromUnitVectors(_upAxis, _vDir);
+          }
+        }
+
+        const pel = pts[0];
+        shadowDisc.position.set(pel[0], 0.005, -pel[1]);
+
+        const grip = pose.racket_grip || pts[23];
+        const tip = pose.racket_tip;
+        _vA.set(grip[0], grip[2], -grip[1]);
+        racketGroup.position.copy(_vA);
+        if (tip) {
+          _vB.set(tip[0], tip[2], -tip[1]);
+          _vDir.subVectors(_vB, _vA);
+          const rLen = _vDir.length();
+          if (rLen > 1e-4) {
+            _vDir.divideScalar(rLen);
+            racketGroup.quaternion.setFromUnitVectors(_upAxis, _vDir);
+          }
+        }
+      }
+
+      return { root, trailGroup, rebuildTrails, setStyle, applyPose };
+    }
+
+    const figureA = createStudioFigure('#e63946');
+    const figureB = createStudioFigure('#00b4d8');
+
+    // =========================================================================
+    // 5. Playback State, Frame Interpolation & Camera Presets
+    // =========================================================================
+    const state = {
+      bundle: null,
+      clips: [],
+      clipAIdx: 0,
+      clipBIdx: 3,
+      viewMode: 'sideBySide',
+      playing: true,
+      loop: true,
+      speed: 0.25,
+      showTrails: true,
+      ghostOpacity: 0.45,
+      currentTimeMs: 0,
+      minTimeMs: -1000,
+      maxTimeMs: 1000,
+      activeCam: 'threeQuarter',
+    };
+
+    function lerp3(a, b, u) {
+      return [
+        a[0] + (b[0] - a[0]) * u,
+        a[1] + (b[1] - a[1]) * u,
+        a[2] + (b[2] - a[2]) * u,
+      ];
+    }
+
+    function sampleClipAtMs(clip, targetMs) {
+      if (!clip || !clip.frames || clip.frames.length === 0) return null;
+      const frames = clip.frames;
+      if (targetMs <= frames[0].t_ms) return frames[0];
+      const last = frames[frames.length - 1];
+      if (targetMs >= last.t_ms) return last;
+
+      let lo = 0;
+      let hi = frames.length - 1;
+      while (lo + 1 < hi) {
+        const mid = (lo + hi) >> 1;
+        if (frames[mid].t_ms <= targetMs) lo = mid;
+        else hi = mid;
+      }
+      const f0 = frames[lo];
+      const f1 = frames[hi];
+      const span = f1.t_ms - f0.t_ms;
+      const u = span > 1e-6 ? clamp((targetMs - f0.t_ms) / span, 0, 1) : 0;
+
+      const joints = new Array(24);
+      for (let i = 0; i < 24; i++) joints[i] = lerp3(f0.joints[i], f1.joints[i], u);
+
+      const t0 = f0.telemetry;
+      const t1 = f1.telemetry;
+      return {
+        frame: Math.round(f0.frame + (f1.frame - f0.frame) * u),
+        t_ms: targetMs,
+        joints,
+        racket_grip: lerp3(f0.racket_grip, f1.racket_grip, u),
+        racket_tip: lerp3(f0.racket_tip, f1.racket_tip, u),
+        telemetry: {
+          com_height_m: t0.com_height_m + (t1.com_height_m - t0.com_height_m) * u,
+          torso_twist_deg: t0.torso_twist_deg + (t1.torso_twist_deg - t0.torso_twist_deg) * u,
+          dominant_elbow_deg: t0.dominant_elbow_deg + (t1.dominant_elbow_deg - t0.dominant_elbow_deg) * u,
+          lead_knee_deg: t0.lead_knee_deg + (t1.lead_knee_deg - t0.lead_knee_deg) * u,
+        },
+      };
+    }
+
+    function applyCameraPreset(preset) {
+      state.activeCam = preset;
+      const distScale = state.viewMode === 'sideBySide' ? 1.25 : 1.0;
+      const target = new THREE.Vector3(0, 1.05, 0);
+
+      const presets = {
+        threeQuarter: new THREE.Vector3(2.4 * distScale, 1.85, 3.1 * distScale),
+        front: new THREE.Vector3(0, 1.35, -3.6 * distScale),
+        rear: new THREE.Vector3(0, 1.55, 3.6 * distScale),
+        side: new THREE.Vector3(3.8 * distScale, 1.35, 0.01),
+        top: new THREE.Vector3(0, 5.2 * distScale, 0.35),
+      };
+      camera.position.copy(presets[preset] || presets.threeQuarter);
+      controls.target.copy(target);
+      controls.update();
+
+      document.querySelectorAll('[data-cam]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.cam === preset);
+      });
+    }
+
+    // =========================================================================
+    // 6. UI Wiring & Sync
+    // =========================================================================
+    const elSelectA = document.getElementById('select-a');
+    const elSelectB = document.getElementById('select-b');
+    const elTimeline = document.getElementById('timeline');
+    const elImpactTick = document.getElementById('impact-tick');
+    const elBtnPlay = document.getElementById('btn-play');
+    const elBtnLoop = document.getElementById('btn-loop');
+    const elBtnTrails = document.getElementById('btn-trails');
+    const elGhostOpacity = document.getElementById('ghost-opacity');
+    const elGhostRow = document.getElementById('ghost-opacity-row');
+    const elSlotBWrap = document.getElementById('slot-b-wrap');
+
+    function setBadge(el, sourceType) {
+      const isReal = sourceType === 'gvhmr_real';
+      el.textContent = isReal ? 'GVHMR Real' : 'Seed Sample';
+      el.classList.toggle('real', isReal);
+      el.classList.toggle('seed', !isReal);
+    }
+
+    function updateTimeBounds() {
+      const clipA = state.clips[state.clipAIdx];
+      const clipB = state.viewMode === 'single' ? null : state.clips[state.clipBIdx];
+      if (!clipA) return;
+
+      let minT = clipA.frames[0].t_ms;
+      let maxT = clipA.frames[clipA.frames.length - 1].t_ms;
+      if (clipB && clipB.frames.length > 0) {
+        minT = Math.min(minT, clipB.frames[0].t_ms);
+        maxT = Math.max(maxT, clipB.frames[clipB.frames.length - 1].t_ms);
+      }
+      state.minTimeMs = minT;
+      state.maxTimeMs = maxT;
+      elTimeline.min = String(Math.round(minT));
+      elTimeline.max = String(Math.round(maxT));
+
+      const pct = maxT > minT ? ((0 - minT) / (maxT - minT)) * 100 : 50;
+      elImpactTick.style.left = `${clamp(pct, 0, 100)}%`;
+      state.currentTimeMs = clamp(state.currentTimeMs, minT, maxT);
+    }
+
+    function refreshSceneConfig() {
+      const clipA = state.clips[state.clipAIdx];
+      const clipB = state.clips[state.clipBIdx];
+      if (!clipA) return;
+
+      const isSingle = state.viewMode === 'single';
+      const isOverlay = state.viewMode === 'overlay';
+      const isSideBySide = state.viewMode === 'sideBySide';
+
+      elSlotBWrap.style.display = isSingle ? 'none' : 'flex';
+      elGhostRow.style.display = isOverlay ? 'flex' : 'none';
+      document.querySelectorAll('.col-b').forEach((el) => {
+        el.style.display = isSingle ? 'none' : '';
+      });
+
+      figureA.root.visible = true;
+      figureB.root.visible = !isSingle && Boolean(clipB);
+
+      const colorA = clipA.color || '#e63946';
+      const colorB = (clipB && clipB.color && clipB.color !== colorA) ? clipB.color : '#00b4d8';
+      document.getElementById('dot-a').style.background = colorA;
+      document.getElementById('dot-b').style.background = colorB;
+
+      figureA.setStyle(colorA, false, 1.0);
+      figureA.rebuildTrails(clipA, colorA);
+      figureA.trailGroup.visible = state.showTrails;
+
+      if (clipB && !isSingle) {
+        figureB.setStyle(colorB, isOverlay, state.ghostOpacity);
+        figureB.rebuildTrails(clipB, colorB);
+        figureB.trailGroup.visible = state.showTrails && !isOverlay;
+      }
+
+      originA.position.set(isSideBySide ? -SIDE_OFFSET_X : 0, 0, 0);
+      originB.visible = isSideBySide && Boolean(clipB);
+      originB.position.set(SIDE_OFFSET_X, 0, 0);
+
+      setBadge(document.getElementById('badge-a'), clipA.source_type);
+      document.getElementById('meta-a').textContent =
+        `${clipA.handedness === 'left' ? 'Left-Handed' : 'Right-Handed'} · ${clipA.category_label || clipA.category} · ${clipA.fps} fps`;
+      document.getElementById('th-a').textContent = clipA.short_name || 'A';
+
+      if (clipB) {
+        setBadge(document.getElementById('badge-b'), clipB.source_type);
+        document.getElementById('meta-b').textContent =
+          `${clipB.handedness === 'left' ? 'Left-Handed' : 'Right-Handed'} · ${clipB.category_label || clipB.category} · ${clipB.fps} fps`;
+        document.getElementById('th-b').textContent = clipB.short_name || 'B';
+      }
+
+      const anyReal = state.clips.some((c) => c.source_type === 'gvhmr_real');
+      setBadge(document.getElementById('global-source-badge'), anyReal ? 'gvhmr_real' : 'seed_sample');
+
+      document.getElementById('hud-fps-info').textContent = `${clipA.fps} fps`;
+      document.getElementById('hud-hand-info').textContent = isSingle
+        ? `${clipA.short_name} (${clipA.handedness === 'left' ? 'L' : 'R'})`
+        : `${clipA.short_name} (${clipA.handedness === 'left' ? 'L' : 'R'}) vs ${clipB ? clipB.short_name : ''} (${clipB && clipB.handedness === 'left' ? 'L' : 'R'})`;
+
+      updateTimeBounds();
+      renderCurrentFrame();
+    }
+
+    function formatSigned(val, unit, digits = 1) {
+      return `${val >= 0 ? '+' : ''}${val.toFixed(digits)}${unit}`;
+    }
+
+    function renderCurrentFrame() {
+      const clipA = state.clips[state.clipAIdx];
+      const clipB = state.clips[state.clipBIdx];
+      if (!clipA) return;
+
+      const isSingle = state.viewMode === 'single';
+      const isSideBySide = state.viewMode === 'sideBySide';
+      const poseA = sampleClipAtMs(clipA, state.currentTimeMs);
+      const poseB = (!isSingle && clipB) ? sampleClipAtMs(clipB, state.currentTimeMs) : null;
+
+      if (poseA) figureA.applyPose(poseA, isSideBySide ? -SIDE_OFFSET_X : 0);
+      if (poseB) figureB.applyPose(poseB, isSideBySide ? SIDE_OFFSET_X : 0);
+
+      elTimeline.value = String(Math.round(state.currentTimeMs));
+      const msRound = Math.round(state.currentTimeMs);
+      const isHit = Math.abs(msRound) <= 18;
+      const elTime = document.getElementById('hud-time-ms');
+      const elPhase = document.getElementById('hud-phase-pill');
+      elTime.textContent = `${msRound > 0 ? '+' : ''}${msRound} ms`;
+      elTime.classList.toggle('at-impact', isHit);
+
+      if (isHit) {
+        elPhase.textContent = 'IMPACT (t=0)';
+        elPhase.classList.add('hit');
+      } else if (msRound < 0) {
+        elPhase.textContent = 'LOAD / APPROACH';
+        elPhase.classList.remove('hit');
+      } else {
+        elPhase.textContent = 'FOLLOW-THROUGH';
+        elPhase.classList.remove('hit');
+      }
+
+      if (poseA) {
+        const ta = poseA.telemetry;
+        document.getElementById('m-com-a').textContent = `${ta.com_height_m.toFixed(2)} m`;
+        document.getElementById('m-twist-a').textContent = formatSigned(ta.torso_twist_deg, '°', 1);
+        document.getElementById('m-elbow-a').textContent = `${ta.dominant_elbow_deg.toFixed(0)}°`;
+        document.getElementById('m-knee-a').textContent = `${ta.lead_knee_deg.toFixed(0)}°`;
+        document.getElementById('frame-readout').textContent =
+          `Frame ${poseA.frame + 1} / ${clipA.num_frames}`;
+
+        if (poseB) {
+          const tb = poseB.telemetry;
+          document.getElementById('m-com-b').textContent = `${tb.com_height_m.toFixed(2)} m`;
+          document.getElementById('m-twist-b').textContent = formatSigned(tb.torso_twist_deg, '°', 1);
+          document.getElementById('m-elbow-b').textContent = `${tb.dominant_elbow_deg.toFixed(0)}°`;
+          document.getElementById('m-knee-b').textContent = `${tb.lead_knee_deg.toFixed(0)}°`;
+
+          document.getElementById('m-com-d').textContent = formatSigned(ta.com_height_m - tb.com_height_m, 'm', 2);
+          document.getElementById('m-twist-d').textContent = formatSigned(Math.abs(ta.torso_twist_deg) - Math.abs(tb.torso_twist_deg), '°', 0);
+          document.getElementById('m-elbow-d').textContent = formatSigned(ta.dominant_elbow_deg - tb.dominant_elbow_deg, '°', 0);
+          document.getElementById('m-knee-d').textContent = formatSigned(ta.lead_knee_deg - tb.lead_knee_deg, '°', 0);
+        }
+      }
+    }
+
+    function loadBundleObject(bundleObj) {
+      const clips = Array.isArray(bundleObj.clips) ? bundleObj.clips : [];
+      if (clips.length === 0) {
+        alert('Invalid form_studio.json: no clips array found.');
+        return;
+      }
+      state.bundle = bundleObj;
+      state.clips = clips;
+
+      document.getElementById('bundle-subtitle').textContent =
+        bundleObj.title || 'SMPL-24 360° Slow-Motion Comparison';
+
+      const buildOptions = (sel) => {
+        sel.innerHTML = '';
+        clips.forEach((c, idx) => {
+          const opt = document.createElement('option');
+          opt.value = String(idx);
+          const tag = c.source_type === 'gvhmr_real' ? '[GVHMR Real]' : '[Seed]';
+          opt.textContent = `${c.display_name || c.player_id} — ${c.category_label || c.category} ${tag}`;
+          sel.appendChild(opt);
+        });
+      };
+      buildOptions(elSelectA);
+      buildOptions(elSelectB);
+
+      state.clipAIdx = 0;
+      const firstCat = clips[0].category;
+      const firstPlayer = clips[0].player_id;
+      const peerIdx = clips.findIndex((c, i) => i > 0 && c.category === firstCat && c.player_id !== firstPlayer);
+      state.clipBIdx = peerIdx >= 0 ? peerIdx : Math.min(1, clips.length - 1);
+
+      elSelectA.value = String(state.clipAIdx);
+      elSelectB.value = String(state.clipBIdx);
+      state.currentTimeMs = 0;
+
+      refreshSceneConfig();
+      applyCameraPreset(state.activeCam);
+    }
+
+    document.querySelectorAll('[data-cam]').forEach((btn) => {
+      btn.addEventListener('click', () => applyCameraPreset(btn.dataset.cam));
+    });
+
+    document.querySelectorAll('[data-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.viewMode = btn.dataset.mode;
+        document.querySelectorAll('[data-mode]').forEach((b) => {
+          b.classList.toggle('active', b.dataset.mode === state.viewMode);
+        });
+        refreshSceneConfig();
+        applyCameraPreset(state.activeCam);
+      });
+    });
+
+    elSelectA.addEventListener('change', () => {
+      state.clipAIdx = Number(elSelectA.value);
+      refreshSceneConfig();
+    });
+    elSelectB.addEventListener('change', () => {
+      state.clipBIdx = Number(elSelectB.value);
+      refreshSceneConfig();
+    });
+
+    elGhostOpacity.addEventListener('input', () => {
+      state.ghostOpacity = Number(elGhostOpacity.value);
+      refreshSceneConfig();
+    });
+
+    elBtnTrails.addEventListener('click', () => {
+      state.showTrails = !state.showTrails;
+      elBtnTrails.classList.toggle('active', state.showTrails);
+      refreshSceneConfig();
+    });
+
+    function setPlaying(val) {
+      state.playing = val;
+      elBtnPlay.textContent = val ? 'Pause' : 'Play';
+    }
+
+    elBtnPlay.addEventListener('click', () => setPlaying(!state.playing));
+
+    elBtnLoop.addEventListener('click', () => {
+      state.loop = !state.loop;
+      elBtnLoop.textContent = `Loop: ${state.loop ? 'ON' : 'OFF'}`;
+      elBtnLoop.classList.toggle('active', state.loop);
+    });
+
+    document.querySelectorAll('[data-speed]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.speed = Number(btn.dataset.speed);
+        document.querySelectorAll('[data-speed]').forEach((b) => {
+          b.classList.toggle('active', b === btn);
+        });
+      });
+    });
+
+    function stepFrame(delta) {
+      setPlaying(false);
+      const clipA = state.clips[state.clipAIdx];
+      const stepMs = clipA && clipA.fps > 0 ? 1000.0 / clipA.fps : 33.33;
+      state.currentTimeMs = clamp(state.currentTimeMs + delta * stepMs, state.minTimeMs, state.maxTimeMs);
+      renderCurrentFrame();
+    }
+
+    document.getElementById('btn-step-back').addEventListener('click', () => stepFrame(-1));
+    document.getElementById('btn-step-fwd').addEventListener('click', () => stepFrame(1));
+    document.getElementById('btn-impact').addEventListener('click', () => {
+      setPlaying(false);
+      state.currentTimeMs = 0;
+      renderCurrentFrame();
+    });
+
+    elTimeline.addEventListener('input', () => {
+      setPlaying(false);
+      state.currentTimeMs = Number(elTimeline.value);
+      renderCurrentFrame();
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.target && (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT')) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        setPlaying(!state.playing);
+      } else if (e.code === 'ArrowLeft') {
+        e.preventDefault();
+        stepFrame(-1);
+      } else if (e.code === 'ArrowRight') {
+        e.preventDefault();
+        stepFrame(1);
+      } else if (e.key === '0' || e.key === 'i' || e.key === 'I') {
+        setPlaying(false);
+        state.currentTimeMs = 0;
+        renderCurrentFrame();
+      }
+    });
+
+    const elFileInput = document.getElementById('file-input');
+    const elDropOverlay = document.getElementById('drop-overlay');
+
+    document.getElementById('btn-upload').addEventListener('click', () => elFileInput.click());
+    elFileInput.addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      file.text().then((txt) => loadBundleObject(JSON.parse(txt))).catch((err) => {
+        alert(`Failed to load JSON: ${err.message}`);
+      });
+      elFileInput.value = '';
+    });
+
+    window.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      elDropOverlay.classList.add('visible');
+    });
+    window.addEventListener('dragleave', (e) => {
+      if (e.relatedTarget === null) elDropOverlay.classList.remove('visible');
+    });
+    window.addEventListener('drop', (e) => {
+      e.preventDefault();
+      elDropOverlay.classList.remove('visible');
+      const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (!file) return;
+      file.text().then((txt) => loadBundleObject(JSON.parse(txt))).catch((err) => {
+        alert(`Failed to parse dropped JSON: ${err.message}`);
+      });
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // =========================================================================
+    // 7. Bootstrap (?bundle= URL Param or Built-in Seed Sample) + Render Loop
+    // =========================================================================
+    async function bootstrap() {
+      const params = new URLSearchParams(window.location.search);
+      const bundleUrl = params.get('bundle');
+      if (bundleUrl) {
+        try {
+          const resp = await fetch(bundleUrl);
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          const remoteBundle = await resp.json();
+          loadBundleObject(remoteBundle);
+          return;
+        } catch (err) {
+          console.warn('Failed to fetch ?bundle URL, falling back to built-in seed:', err);
+        }
+      }
+      loadBundleObject(generateEmbeddedSeedBundle());
+    }
+
+    let lastTs = performance.now();
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dtMs = Math.min(100, now - lastTs);
+      lastTs = now;
+
+      if (state.playing && state.clips.length > 0) {
+        state.currentTimeMs += dtMs * state.speed;
+        if (state.currentTimeMs > state.maxTimeMs) {
+          if (state.loop) {
+            state.currentTimeMs = state.minTimeMs;
+          } else {
+            state.currentTimeMs = state.maxTimeMs;
+            setPlaying(false);
+          }
+        }
+        renderCurrentFrame();
+      }
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    bootstrap();
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>
