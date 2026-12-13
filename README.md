@@ -107,7 +107,14 @@ python3 pipelines/corpus/merge_knowledge_base.py \
 ```
 
 - YouTube の自動字幕は既定で **元言語 ASR トラック（`*-orig`）のみ**を取得します（`--auto-subs original`）。`ja` / `zh-Hans` の自動翻訳トラックを要求すると timedtext が HTTP 429 を返し、元言語トラックまで取得できなくなるためです。429 に当たったジョブは `failed` として記録されるので `--retry-failed` で再取得してください。
-- Bilibili は Cookie なしの `yt-dlp` 検索が HTTP 412 で失敗します。`--cookies-from-browser chrome` 等を指定するか、BV ID を直接指定してください。
+- Bilibili は Cookie なしの `yt-dlp` 検索が HTTP 412 で失敗することがあります。中国語解説の本文は次の手順で取得します（`pipelines/corpus/bilibili_audio_whisper.py`）。
+  1. **一覧・メタ情報はログイン済み Chrome のページ内で取得**: 検索結果／スペースページの `a[href*="/video/BV"]` から BV ID を集め、bilibili.com のタブで `fetch('https://api.bilibili.com/x/web-interface/view?bvid=…', {credentials:'include'})`（0.3 秒間隔）。この Mac から `view` や検索 API を直接呼ぶとリスク制御で 412 / -352 になる。結果を `work/corpus/bilibili/meta.jsonl` に保存。
+  2. **音声は Mac から直接**: `x/player/playurl?…&fnval=4048`（Referer = 動画 URL）→ CDN へは必ず `Range: bytes=N-` を付けて GET（無いと 567/403）。
+  3. **mlx-whisper で文字起こし**（`mlx-community/whisper-large-v3-turbo`, zh, 約 14 倍速）→ `transcripts/<id>.txt`（1 セグメント 1 行・逐語照合の原文）＋ `.info.json`（出典）。
+  ```bash
+  python3 pipelines/corpus/bilibili_audio_whisper.py download   --meta work/corpus/bilibili/meta.jsonl --out work/corpus/bilibili
+  python3 pipelines/corpus/bilibili_audio_whisper.py transcribe --meta work/corpus/bilibili/meta.jsonl --out work/corpus/bilibili
+  ```
 
 ### 4. Colab 1試合 E2E パイロット
 
@@ -225,6 +232,7 @@ badminton-analysis/
 │       └── tactical_playbook.md               # 王適嫻：時代別戦術プレイブック
 ├── pipelines/
 │   ├── corpus/
+│   │   ├── bilibili_audio_whisper.py          # Bilibili 音声取得（playurl + Range）・mlx-whisper 文字起こし
 │   │   ├── extract_structured_insights.py     # 字幕・論文要旨からの構造化知見抽出 CLI
 │   │   ├── fetch_subtitles_and_meta.py        # YouTube/Bilibili 字幕・メタデータ一括取得 CLI
 │   │   ├── merge_knowledge_base.py            # 抽出知見の検証・根拠照合・重複排除・KB マージ CLI
