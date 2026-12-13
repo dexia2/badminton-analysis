@@ -101,6 +101,8 @@ flowchart TD
 > 3. 打点は**境界制約**（打者足元から 2 m 以内・自陣・高さ 0.05–3.5 m）を課し、打点高さ別の初速上限（低打点 35 m/s〜オーバーヘッド 110 m/s）を事前分布とする。接触フレームは候補から +0〜3 フレームの範囲で最良のものを採る。
 > 4. 出力は ShuttleSet-3D JSONL（`validate_shuttleset_3d.py` 準拠）、`qa_anomaly_flagger.py` 用ラリー JSON、`sim/viewer` 用リプレイ JSON（`?replay=` で読込）、再投影オーバーレイ。
 >
+> 追補（`scripts/pose_metrics.py`）: サーブ開始仮説（打点 0.5–1.25 m・サーバー足元 0.8 m 以内・ショートサービスライン後方・|v0| ≤ 40 m/s、打点が最初の検出より前にあるケースも評価）と、途中開始仮説を DP の開始状態として併置。YOLOv8-Pose キーポイントから `split_step_offset_ms`（ホップ後の最初の腰高さ極小）、`balance_score`（腰中心と両足首の支持基底の横方向距離＋体幹の横傾き）、`is_jump_stroke`（画像上の足首浮き上がり）、腰中心 3D を `com_pos_3d` として出力する。
+>
 > 既知の限界: 単眼の奥行き曖昧性により、フレーム数の少ないショット（特にサーブ）で打者側を取り違えることがある（`hit_frame_uncertain` を付与して QA に回す）。球種はルールベース（confidence ≤ 0.6）。`smpl_frame_ref` は GVHMR 結果の紐付けが未実装のため null。`--self-test` で合成ラリーの往復検証ができる。
 
 ---

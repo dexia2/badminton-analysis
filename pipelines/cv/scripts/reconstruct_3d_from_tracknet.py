@@ -54,6 +54,7 @@ REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(REPO))
 from court_calibration import Camera  # noqa: E402
+from pose_metrics import body_points_3d, ground_y_series, player_metrics  # noqa: E402
 from sim.physics.shuttle_aerodynamics import (  # noqa: E402
     ShuttlePhysicsParams,
     simulate_trajectory,
@@ -165,6 +166,7 @@ class PlayerTrack:
     bbox: np.ndarray        # (N, 4)
     kp_conf: np.ndarray     # (N,)
     wrists: np.ndarray = None  # (N, 2, 3) COCO wrists (u, v, conf)
+    kps: np.ndarray = None     # (N, 17, 3) COCO keypoints (NaN where missing / not main view)
     lab: list[list[float]] = field(default_factory=list)
 
 
@@ -177,6 +179,7 @@ def load_players(path: Path, n_frames: int) -> tuple[dict[str, PlayerTrack], np.
         bb = np.full((n_frames, 4), np.nan)
         kc = np.full(n_frames, np.nan)
         wr = np.full((n_frames, 2, 3), np.nan)
+        kpa = np.full((n_frames, 17, 3), np.nan)
         labs: list[list[float]] = []
         for fr in data["frames"]:
             i = fr["clip_frame_idx"]
@@ -189,6 +192,7 @@ def load_players(path: Path, n_frames: int) -> tuple[dict[str, PlayerTrack], np.
                 bb[i] = p["bbox"]
                 kc[i] = p["kp_mean_conf"]
                 wr[i] = np.array([p["keypoints"][9], p["keypoints"][10]])
+                kpa[i] = np.array(p["keypoints"])
                 if p.get("torso_lab"):
                     labs.append(p["torso_lab"])
         # median smoothing + linear gap fill on court positions
@@ -198,7 +202,7 @@ def load_players(path: Path, n_frames: int) -> tuple[dict[str, PlayerTrack], np.
             if good.sum() >= 2:
                 col[~good] = np.interp(np.flatnonzero(~good), np.flatnonzero(good), col[good])
                 xy[:, d] = medfilt(col, 5)
-        tracks[side] = PlayerTrack(xy=xy, bbox=bb, kp_conf=kc, wrists=wr, lab=labs)
+        tracks[side] = PlayerTrack(xy=xy, bbox=bb, kp_conf=kc, wrists=wr, kps=kpa, lab=labs)
     return tracks, mv
 
 
@@ -280,11 +284,14 @@ def ray_plane_y(cam: Camera, uv: np.ndarray, y: float) -> np.ndarray:
 
 
 def fit_shot(cam: Camera, obs_t: np.ndarray, obs_uv: np.ndarray, hitter_xy: np.ndarray,
-             recv_xy: np.ndarray | None, t_end: float | None, fast: bool = False) -> dict[str, Any] | None:
+             recv_xy: np.ndarray | None, t_end: float | None, fast: bool = False,
+             serve: bool = False) -> dict[str, Any] | None:
     """Fit p0, v0 so the projected drag trajectory matches the 2D observations.
 
     ``fast``: one initialisation and a short iteration budget (used while the hit-sequence DP
     explores hypotheses); the chosen segments are re-fitted with ``fast=False``.
+    ``serve``: service constraints (SERVE_* below): contact 0.5-1.25 m high within 0.8 m of the
+    server's feet and behind the short service line, |v0| <= 40 m/s.
     """
     if len(obs_t) < 4:
         return None
@@ -301,7 +308,8 @@ def fit_shot(cam: Camera, obs_t: np.ndarray, obs_uv: np.ndarray, hitter_xy: np.n
             pe = positions_at(p0, v0, np.array([t_end]))[0]
             pri += [(pe[0] - recv_xy[0]) / 1.0, (pe[1] - recv_xy[1]) / 0.9, (pe[2] - 1.5) / 1.3]
         pri += list(np.maximum(0.0, -P[:, 2]) / 0.05)  # never below the floor while observed
-        pri.append(max(0.0, float(np.linalg.norm(v0)) - max_speed_for_height(float(p0[2]))) / 2.0)
+        vmax = SERVE_MAX_SPEED if serve else max_speed_for_height(float(p0[2]))
+        pri.append(max(0.0, float(np.linalg.norm(v0)) - vmax) / (0.5 if serve else 2.0))
         return np.concatenate([r, np.array(pri)])
 
     # Hard reach constraints on the contact point (a hit cannot happen at a lob apex): within
@@ -310,8 +318,19 @@ def fit_shot(cam: Camera, obs_t: np.ndarray, obs_uv: np.ndarray, hitter_xy: np.n
     near_side = hy < 0
     lo = np.array([max(-3.8, hx - 2.0), (hy - 2.0) if near_side else max(-0.3, hy - 2.0), 0.05, -110, -110, -110])
     hi = np.array([min(3.8, hx + 2.0), min(0.3, hy + 2.0) if near_side else (hy + 2.0), 3.5, 110, 110, 110])
+    if serve:
+        r = SERVE_REACH_M
+        lo[:3] = [max(lo[0], hx - r), max(lo[1], hy - r), SERVE_Z[0]]
+        hi[:3] = [min(hi[0], hx + r), min(hi[1], hy + r), SERVE_Z[1]]
+        if near_side:
+            hi[1] = min(hi[1], -SERVE_MIN_ABS_Y)
+        else:
+            lo[1] = max(lo[1], SERVE_MIN_ABS_Y)
+        lo[3:], hi[3:] = -SERVE_MAX_SPEED, SERVE_MAX_SPEED
     if lo[1] >= hi[1]:
         lo[1], hi[1] = hi[1] - 0.5, hi[1]
+    if lo[0] >= hi[0]:
+        lo[0], hi[0] = hi[0] - 0.5, hi[0]
     best = None
     for z_init in ((1.6,) if fast else (1.0, 2.4)):
         p0 = ray_plane_y(cam, obs_uv[:1], hy)
@@ -323,6 +342,8 @@ def fit_shot(cam: Camera, obs_t: np.ndarray, obs_uv: np.ndarray, hitter_xy: np.n
             pe = cam.ground_point(obs_uv[-1:], z=0.3)[0]
             T = float(obs_t[-1])
         p0 = np.array([p0[0], p0[1], z_init if abs(p0[2] - z_init) > 1.2 else p0[2]])
+        if serve:
+            p0[2] = 1.0
         try:
             inv = solve_initial_velocity_for_flight_time(tuple(p0), tuple(pe), max(T, 0.08), params=PHYS)
             v0 = np.array(inv.initial_velocity)
@@ -362,6 +383,13 @@ MAX_WRIST = 1.1        # a detected hitter wrist farther than 1.1 body heights r
 MIN_GAP_S, MAX_GAP_S = 0.16, 2.6   # time between consecutive hits
 MAX_NEXT = 6           # consider at most this many next-hit candidates inside the window
 MAX_START = 6          # the first hit is among the first MAX_START candidates
+# --- service (pre-2018 "below the waist" rule era; 1.15 m fixed height afterwards) ---
+SERVE_Z = (0.5, 1.25)          # contact height bounds (m)
+SERVE_REACH_M = 0.8            # contact within this distance of the server's feet (x and y)
+SERVE_MIN_ABS_Y = 1.7          # server stands behind the short service line (1.98 m)
+SERVE_MAX_SPEED = 40.0         # m/s (144 km/h)
+PRE_SERVE_OBS = 1.0            # cost per observation before a serve (shuttle in the hand / toss)
+OPEN_START_COST = 25.0         # starting mid-rally without an observed incoming flight
 
 
 def plan_hits(cam: Camera, cands: list[dict[str, Any]], obs: dict[int, np.ndarray],
@@ -392,8 +420,9 @@ def plan_hits(cam: Camera, cands: list[dict[str, Any]], obs: dict[int, np.ndarra
         js = [j for j in range(i + 1, m) if MIN_GAP_S <= (cands[j]["frame"] - fi) / fps <= MAX_GAP_S]
         return js[:MAX_NEXT]
 
-    def seg(i: int, j: int | None, side: str, full: bool = False) -> tuple[float, dict | None, list[int]]:
-        key = (i, j, side, full)
+    def seg(i: int, j: int | None, side: str, full: bool = False,
+            serve: bool = False) -> tuple[float, dict | None, list[int]]:
+        key = (i, j, side, full, serve)
         if key in cache:
             return cache[key]
         f_a = cands[i]["frame"]
@@ -409,18 +438,21 @@ def plan_hits(cam: Camera, cands: list[dict[str, Any]], obs: dict[int, np.ndarra
         if len(frames) >= 4:
             # contact-frame refinement: the candidate may precede the real contact by 1-2 frames
             # (shuttle still in the hand / on the strings); keep the best start, small cost per drop.
-            for drop in ((0, 1, 2, 3) if full else (0, 2)):
-                if len(frames) - drop < 4:
-                    break
+            offsets = (0, 1, 2, 3) if full else (0, 2)
+            if serve:  # the serve contact may precede the first detection (shuttle hidden by the body)
+                offsets = tuple(sorted(set(offsets) | {-2, -4, -6}))
+            for drop in offsets:
+                if len(frames) - max(drop, 0) < 4 or f_a + drop < 0:
+                    continue
                 fa = f_a + drop
                 fr = [f for f in frames if f > fa]
                 t_obs = np.array([(f - fa) / fps for f in fr])
                 uv = np.array([obs[f] for f in fr])
                 cand_fit = fit_shot(cam, t_obs, uv, hxy, rxy, (f_b - fa) / fps if j is not None else None,
-                                    fast=not full)
+                                    fast=not full, serve=serve)
                 if cand_fit is not None:
                     cand_fit["contact_offset"] = drop
-                    cand_fit["cost"] += 0.5 * drop
+                    cand_fit["cost"] += 0.5 * abs(drop)
                     if fit is None or cand_fit["cost"] < fit["cost"]:
                         fit = cand_fit
         if fit is None:
@@ -434,50 +466,70 @@ def plan_hits(cam: Camera, cands: list[dict[str, Any]], obs: dict[int, np.ndarra
         return cache[key]
 
     INF = float("inf")
-    dp: list[dict[str, tuple[float, Any]]] = [{"near": (INF, None), "far": (INF, None)} for _ in range(m)]
+    # state = (side, serve_start): serve_start=1 only for the first hit of a chain that is a serve
+    states = [(sd, sv) for sd in ("near", "far") for sv in (0, 1)]
+    dp: list[dict[tuple[str, int], tuple[float, Any]]] = [{st: (INF, None) for st in states} for _ in range(m)]
+
+    def pre_obs(i: int) -> tuple[int, bool]:
+        """(number of observations before candidate i, do they form a fast incoming flight?)"""
+        pre = [f for f in obs_frames if f < cands[i]["frame"]]
+        if len(pre) < 5:
+            return len(pre), False
+        steps = [np.linalg.norm(obs[b] - obs[a]) / max(1, b - a) for a, b in zip(pre, pre[1:])]
+        return len(pre), float(np.median(steps)) >= 5.0
+
+    def server_ok(i: int, side: str) -> bool:
+        xy = tracks[side].xy[cands[i]["frame"]]
+        return bool(np.isnan(xy).any() or 1.4 <= abs(float(xy[1])) <= 7.6)
+
     for i in range(min(m, MAX_START)):
-        n_before = sum(1 for f in obs_frames if f < cands[i]["frame"])
+        n_before, flight_before = pre_obs(i)
         for sd in ("near", "far"):
-            dp[i][sd] = (LAMBDA_HIT + prox(i, sd) + SKIP_COST * i + UNEXPLAINED_OBS * n_before, None)
+            base = LAMBDA_HIT + prox(i, sd) + SKIP_COST * i
+            if not flight_before and server_ok(i, sd):          # serve start
+                dp[i][(sd, 1)] = (base + PRE_SERVE_OBS * n_before, None)
+            # mid-rally start (clip begins while the shuttle is already in play)
+            dp[i][(sd, 0)] = (base + UNEXPLAINED_OBS * n_before + (0.0 if flight_before else OPEN_START_COST), None)
     for i in range(m):
-        for sd in ("near", "far"):
-            if dp[i][sd][0] == INF:
+        for (sd, sv) in states:
+            if dp[i][(sd, sv)][0] == INF:
                 continue
             for j in nexts(i):
-                c, _, _ = seg(i, j, sd)
-                val = dp[i][sd][0] + c + LAMBDA_HIT + prox(j, other[sd]) + SKIP_COST * (j - i - 1)
-                if val < dp[j][other[sd]][0]:
-                    dp[j][other[sd]] = (val, (i, sd))
+                c, _, _ = seg(i, j, sd, serve=bool(sv))
+                val = dp[i][(sd, sv)][0] + c + LAMBDA_HIT + prox(j, other[sd]) + SKIP_COST * (j - i - 1)
+                if val < dp[j][(other[sd], 0)][0]:
+                    dp[j][(other[sd], 0)] = (val, (i, (sd, sv)))
     best, best_end, landing_end = INF, None, None
     for i in range(m):
-        for sd in ("near", "far"):
-            if dp[i][sd][0] == INF:
+        for (sd, sv) in states:
+            if dp[i][(sd, sv)][0] == INF:
                 continue
-            c, _, _ = seg(i, None, sd)
-            val = dp[i][sd][0] + c + SKIP_COST * (m - 1 - i)
+            c, _, _ = seg(i, None, sd, serve=bool(sv))
+            val = dp[i][(sd, sv)][0] + c + SKIP_COST * (m - 1 - i)
             if val < best:
-                best, best_end, landing_end = val, (i, sd), None
+                best, best_end, landing_end = val, (i, (sd, sv)), None
             # or: the last flight lands at candidate j; later observations are bounces / rolling
             for j in nexts(i):
-                cj, fj, _ = seg(i, j, sd)
+                cj, fj, _ = seg(i, j, sd, serve=bool(sv))
                 if fj is None or cj < LANDED_COST:
                     continue  # did not reach the floor -> j would have to be a hit
                 n_after = sum(1 for f in obs_frames if f >= cands[j]["frame"])
-                val = dp[i][sd][0] + (cj - LANDED_COST) + SKIP_COST * (m - 1 - i) + POST_LANDING_OBS * n_after
+                val = dp[i][(sd, sv)][0] + (cj - LANDED_COST) + SKIP_COST * (m - 1 - i) + POST_LANDING_OBS * n_after
                 if val < best:
-                    best, best_end, landing_end = val, (i, sd), j
-    chain: list[tuple[int, str]] = []
+                    best, best_end, landing_end = val, (i, (sd, sv)), j
+    chain: list[tuple[int, tuple[str, int]]] = []
     node = best_end
     while node is not None:
         chain.append(node)
         node = dp[node[0]][node[1]][1]
     chain.reverse()
     hits = []
-    for k, (i, sd) in enumerate(chain):
+    for k, (i, (sd, sv)) in enumerate(chain):
         j = chain[k + 1][0] if k + 1 < len(chain) else landing_end
-        cost, fit, frames = seg(i, j, sd, full=True)   # refit the chosen segment thoroughly
+        cost, fit, frames = seg(i, j, sd, full=True, serve=bool(sv))   # refit the chosen segment thoroughly
         is_landing = k + 1 == len(chain) and landing_end is not None
-        hits.append({**cands[i], "side": sd, "fit": fit, "seg_frames": frames, "seg_cost": round(cost, 2),
+        hits.append({**cands[i], "side": sd, "is_serve": bool(sv), "fit": fit, "seg_frames": frames,
+                     "seg_cost": round(cost, 2),
                      "next_frame": None if is_landing or j is None else cands[j]["frame"],
                      "landing_frame": cands[j]["frame"] if is_landing else None,
                      "wrist_dist": round(prox(i, sd) / PROX_W, 3),
@@ -485,12 +537,12 @@ def plan_hits(cam: Camera, cands: list[dict[str, Any]], obs: dict[int, np.ndarra
     return hits, {"candidates": m, "fits_evaluated": len(cache), "total_cost": round(best, 2)}
 
 
-def classify_stroke(round_idx: int, p0: np.ndarray, v0: np.ndarray, land: np.ndarray, apex: float) -> tuple[str, float]:
+def classify_stroke(is_serve: bool, p0: np.ndarray, v0: np.ndarray, land: np.ndarray, apex: float) -> tuple[str, float]:
     """Rule-based ShuttleSet stroke label from 3D kinematics (heuristic; confidence <= 0.6)."""
     speed = float(np.linalg.norm(v0))
     ang = math.degrees(math.atan2(v0[2], math.hypot(v0[0], v0[1])))
     hz, hy, ly = float(p0[2]), abs(float(p0[1])), abs(float(land[1]))
-    if round_idx == 1:
+    if is_serve:
         return ("short_service", 0.6) if ly < 3.6 else ("long_service", 0.6)
     if hz >= 1.9 and ang < -5 and speed > 22:
         return "smash", 0.55
@@ -598,7 +650,7 @@ def process_rally(job: dict[str, Any]) -> dict[str, Any]:
                 flight_s = float(tr.landing_time or flight_s)
             ts = np.linspace(0, max(flight_s, 0.05), 60)
             apex = float(max(positions_at(p0, v0, ts)[:, 2].max(), p0[2]))
-            stroke, sconf = classify_stroke(k + 1, p0, v0, land, apex)
+            stroke, sconf = classify_stroke(bool(h.get("is_serve")), p0, v0, land, apex)
             shot.update({"land": land, "apex": apex, "stroke_type": stroke, "stroke_conf": sconf,
                          "flight_s": flight_s})
         else:
@@ -634,7 +686,16 @@ def process_rally(job: dict[str, Any]) -> dict[str, Any]:
         opp_id = far_id if s["side"] == "near" else near_id
         f_hit = s["hit_frame"]
         hxy = tracks[s["side"]].xy[f_hit]
-        oxy = tracks["far" if s["side"] == "near" else "near"].xy[f_hit]
+        opp_side = "far" if s["side"] == "near" else "near"
+        oxy = tracks[opp_side].xy[f_hit]
+        # footwork / posture of the hitter (pose_metrics.py); split step relative to the
+        # opponent's previous impact (the shot this player is answering)
+        prev_hit = shots[s["k"] - 1]["hit_frame"] if s["k"] > 0 else None
+        pm = player_metrics(cam, tracks[s["side"]].kps, tracks[s["side"]].xy, f_hit, prev_hit, fps)
+        opp_pts = None
+        if not np.isnan(oxy).any() and not np.isnan(tracks[opp_side].kps[f_hit]).any():
+            yg_o = ground_y_series(tracks[opp_side].xy)
+            opp_pts = body_points_3d(cam, tracks[opp_side].kps[f_hit], float(yg_o[f_hit]))["hip"]
         resid = fit["drag_residual_m"] if fit else None
         anomaly = min(1.0, (resid / 0.5 if resid is not None else 1.0) * 0.6
                       + (0.2 if "hit_frame_uncertain" in flags else 0.0)
@@ -690,12 +751,15 @@ def process_rally(job: dict[str, Any]) -> dict[str, Any]:
             "shuttle_physics_3d": phys,
             "player_kinematics_3d": {
                 "smpl_frame_ref": None,
-                "com_pos_3d": None if np.isnan(hxy).any() else [round(float(hxy[0]), 3), round(float(hxy[1]), 3), 0.95],
-                "opponent_com_pos_3d": None if np.isnan(oxy).any() else [round(float(oxy[0]), 3), round(float(oxy[1]), 3), 0.95],
-                "split_step_offset_ms": None,
+                "com_pos_3d": pm["com_pos_3d"] or (None if np.isnan(hxy).any()
+                                                   else [round(float(hxy[0]), 3), round(float(hxy[1]), 3), 0.95]),
+                "opponent_com_pos_3d": ([round(float(v), 3) for v in opp_pts] if opp_pts is not None
+                                        else (None if np.isnan(oxy).any()
+                                              else [round(float(oxy[0]), 3), round(float(oxy[1]), 3), 0.95])),
+                "split_step_offset_ms": pm["split_step_offset_ms"],
                 "hold_duration_ms": None,
-                "balance_score": None,
-                "is_jump_stroke": None,
+                "balance_score": pm["balance_score"],
+                "is_jump_stroke": pm["is_jump_stroke"],
             },
             "era_tags": cfg.get("era_tags", ["bwf_standard_high_back_cam"]),
             "qa_flags": {
@@ -712,7 +776,9 @@ def process_rally(job: dict[str, Any]) -> dict[str, Any]:
             "n_obs": fit["n_obs"] if fit else 0,
             "reproj_rmse_px": round(fit["reproj_rmse_px"], 2) if fit else None,
             "drag_residual_m": round(resid, 4) if resid is not None else None,
-            "stroke_type": s["stroke_type"], "flags": flags,
+            "stroke_type": s["stroke_type"], "flags": flags, "is_serve": bool(s["hit"].get("is_serve")),
+            "hip_height_m": pm["hip_height_m"], "split_step_offset_ms": pm["split_step_offset_ms"],
+            "balance_score": pm["balance_score"], "is_jump_stroke": pm["is_jump_stroke"],
         })
 
     # ---- per-rally QA input (qa_anomaly_flagger.py) ----
