@@ -480,6 +480,8 @@
       <button class="btn" data-cam="overhead">Overhead</button>
       <button class="btn" data-cam="orbit">Free Orbit</button>
       <div class="divider"></div>
+      <button class="btn active" id="btn-avatar-mode" title="Switch between SMPL-24 3D Skeleton and Capsule Avatar">Avatar: Skeleton</button>
+      <div class="divider"></div>
       <button class="btn btn-primary" id="btn-upload">Upload JSON</button>
       <input type="file" id="file-input" accept=".json,application/json" />
     </div>
@@ -883,13 +885,19 @@
         physics,
         players: {
           A: {
+            player_id: raw.players?.A?.player_id || 'lin_dan',
             display_name: raw.players?.A?.display_name || raw.players?.A?.policy_id || 'Player A',
             side: 'near',
+            handedness: raw.players?.A?.handedness || 'left',
+            height_m: raw.players?.A?.height_m || (raw.players?.A?.player_id === 'wang_shixian' ? 1.68 : 1.78),
             jersey_color: raw.players?.A?.jersey_color || '#e63946',
           },
           B: {
+            player_id: raw.players?.B?.player_id || 'wang_shixian',
             display_name: raw.players?.B?.display_name || raw.players?.B?.policy_id || 'Player B',
             side: 'far',
+            handedness: raw.players?.B?.handedness || 'right',
+            height_m: raw.players?.B?.height_m || (raw.players?.B?.player_id === 'lin_dan' ? 1.78 : 1.68),
             jersey_color: raw.players?.B?.jersey_color || '#00b4d8',
           },
         },
@@ -1170,6 +1178,531 @@
     const avatarA = createPlayerAvatar('#e63946', 'near');
     const avatarB = createPlayerAvatar('#00b4d8', 'far');
 
+    // =========================================================================
+    // 3b. Stage-2 SMPL-24 Articulated 3D Skeleton Renderer & Showcase Synthesizer
+    // =========================================================================
+    const SMPL_BONE_EDGES = [
+      [0, 1], [0, 2], [0, 3],
+      [1, 4], [4, 7], [7, 10],
+      [2, 5], [5, 8], [8, 11],
+      [3, 6], [6, 9], [9, 12], [12, 15],
+      [9, 13], [13, 16], [16, 18], [18, 20], [20, 22],
+      [9, 14], [14, 17], [17, 19], [19, 21], [21, 23],
+    ];
+    const SMPL_TORSO_JOINTS = new Set([0, 3, 6, 9, 13, 14, 16, 17]);
+    const SMPL_SKIN_JOINTS = new Set([12, 15, 22, 23]);
+    const SMPL_TORSO_EDGES = new Set([0, 1, 2, 9, 10, 11, 13, 14, 18, 19]);
+    const SMPL_RACKET_LEN = 0.675;
+    const SMPL_SWEETSPOT = 0.530;
+    const SMPL_RATIOS = {
+      hip_lat: 0.056, hip_down: 0.036, thigh: 0.245, shin: 0.246, foot: 0.095,
+      spine1: 0.072, spine2: 0.078, spine3: 0.082, neck: 0.068, head: 0.088,
+      collar_lat: 0.042, collar_up: 0.022, shoulder_lat: 0.074, shoulder_down: 0.012,
+      upper_arm: 0.172, forearm: 0.148, hand: 0.055,
+    };
+
+    const _upAxis = new THREE.Vector3(0, 1, 0);
+    const _tmpA = new THREE.Vector3();
+    const _tmpB = new THREE.Vector3();
+    const _tmpDir = new THREE.Vector3();
+    const _tmpMid = new THREE.Vector3();
+
+    function createSkeletonAvatar(colorHex) {
+      const root = new THREE.Group();
+      root.visible = false;
+
+      const shadowDisc = new THREE.Mesh(
+        new THREE.CircleGeometry(0.42, 24),
+        new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.34, depthWrite: false })
+      );
+      shadowDisc.rotation.x = -Math.PI / 2;
+      shadowDisc.position.y = 0.006;
+      root.add(shadowDisc);
+
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0x34d399, transparent: true, opacity: 0.72, side: THREE.DoubleSide, depthWrite: false
+      });
+      const balanceRing = new THREE.Mesh(new THREE.RingGeometry(0.46, 0.56, 36), ringMat);
+      balanceRing.rotation.x = -Math.PI / 2;
+      balanceRing.position.y = 0.009;
+      root.add(balanceRing);
+
+      const jerseyMat = new THREE.MeshStandardMaterial({
+        color: colorHex, roughness: 0.38, metalness: 0.18, emissive: colorHex, emissiveIntensity: 0.14
+      });
+      const limbMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.42, metalness: 0.25 });
+      const jointAccentMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35, metalness: 0.3 });
+      const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c27d, roughness: 0.52 });
+
+      // 24 SMPL Joint Spheres
+      const jointMeshes = [];
+      for (let i = 0; i < 24; i++) {
+        let r = 0.036;
+        if (i === 15) r = 0.112;
+        else if (i === 0 || i === 9) r = 0.052;
+        else if (i === 1 || i === 2 || i === 16 || i === 17) r = 0.044;
+        else if (i === 4 || i === 5 || i === 18 || i === 19) r = 0.039;
+        else if (i === 10 || i === 11 || i === 22 || i === 23) r = 0.031;
+
+        const mat = SMPL_SKIN_JOINTS.has(i) ? skinMat : (SMPL_TORSO_JOINTS.has(i) ? jerseyMat : jointAccentMat);
+        const mesh = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 14), mat);
+        mesh.castShadow = true;
+        root.add(mesh);
+        jointMeshes.push(mesh);
+      }
+
+      // 23 Cylindrical Bones
+      const boneMeshes = [];
+      for (let eIdx = 0; eIdx < SMPL_BONE_EDGES.length; eIdx++) {
+        const isTorso = SMPL_TORSO_EDGES.has(eIdx);
+        const isLeg = eIdx >= 3 && eIdx <= 8;
+        const rTop = isTorso ? 0.034 : (isLeg ? 0.030 : 0.023);
+        const rBot = isTorso ? 0.034 : (isLeg ? 0.025 : 0.019);
+        const geo = new THREE.CylinderGeometry(rTop, rBot, 1.0, 10);
+        const mesh = new THREE.Mesh(geo, isTorso ? jerseyMat : limbMat);
+        mesh.castShadow = true;
+        root.add(mesh);
+        boneMeshes.push(mesh);
+      }
+
+      // Badminton Racket attached to dominant hand (grip at local Y=0, tip at local Y=0.675)
+      const racketGroup = new THREE.Group();
+      const shaft = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.008, 0.011, 0.44, 8),
+        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.72, roughness: 0.22 })
+      );
+      shaft.position.y = 0.22;
+      racketGroup.add(shaft);
+
+      const frameMat = new THREE.MeshStandardMaterial({ color: colorHex, emissive: colorHex, emissiveIntensity: 0.3 });
+      const frame = new THREE.Mesh(new THREE.TorusGeometry(0.115, 0.010, 8, 24), frameMat);
+      frame.scale.set(0.84, 1.12, 1.0);
+      frame.position.y = 0.555;
+      racketGroup.add(frame);
+
+      const strings = new THREE.Mesh(
+        new THREE.CircleGeometry(0.11, 20),
+        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.24, side: THREE.DoubleSide })
+      );
+      strings.scale.set(0.84, 1.12, 1.0);
+      strings.position.y = 0.555;
+      racketGroup.add(strings);
+      root.add(racketGroup);
+
+      scene.add(root);
+
+      function updateFromSkeleton(sk, balance) {
+        if (!sk || !Array.isArray(sk.joints) || sk.joints.length < 24) return;
+        const pts = sk.joints;
+
+        for (let i = 0; i < 24; i++) {
+          const p = pts[i];
+          jointMeshes[i].position.set(p[0], p[2], -p[1]);
+        }
+
+        for (let eIdx = 0; eIdx < SMPL_BONE_EDGES.length; eIdx++) {
+          const [aIdx, bIdx] = SMPL_BONE_EDGES[eIdx];
+          const pa = pts[aIdx];
+          const pb = pts[bIdx];
+          _tmpA.set(pa[0], pa[2], -pa[1]);
+          _tmpB.set(pb[0], pb[2], -pb[1]);
+          _tmpMid.addVectors(_tmpA, _tmpB).multiplyScalar(0.5);
+          _tmpDir.subVectors(_tmpB, _tmpA);
+          const len = _tmpDir.length();
+          const bone = boneMeshes[eIdx];
+          bone.position.copy(_tmpMid);
+          bone.scale.set(1, Math.max(len, 1e-4), 1);
+          if (len > 1e-5) {
+            _tmpDir.divideScalar(len);
+            bone.quaternion.setFromUnitVectors(_upAxis, _tmpDir);
+          }
+        }
+
+        const pel = pts[0];
+        shadowDisc.position.set(pel[0], 0.006, -pel[1]);
+        balanceRing.position.set(pel[0], 0.009, -pel[1]);
+        applyBalanceColor(ringMat, balance ?? 0.9);
+
+        const domIdx = sk.handedness === 'left' ? 22 : 23;
+        const grip = sk.racket_grip || pts[domIdx];
+        const tip = sk.racket_tip;
+        _tmpA.set(grip[0], grip[2], -grip[1]);
+        racketGroup.position.copy(_tmpA);
+        if (tip) {
+          _tmpB.set(tip[0], tip[2], -tip[1]);
+          _tmpDir.subVectors(_tmpB, _tmpA);
+          if (_tmpDir.lengthSq() > 1e-6) {
+            _tmpDir.normalize();
+            racketGroup.quaternion.setFromUnitVectors(_upAxis, _tmpDir);
+          }
+        }
+      }
+
+      return { root, jerseyMat, frameMat, ringMat, updateFromSkeleton };
+    }
+
+    const skeletonA = createSkeletonAvatar('#e63946');
+    const skeletonB = createSkeletonAvatar('#00b4d8');
+
+    // Compact client-side SMPL-24 procedural synthesizer (mirrors sim/motion/smpl_motion_library.py)
+    // Enriches the built-in showcase rally so 3D articulated skeletons demonstrate immediately on open.
+    const vAdd = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+    const vSub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    const vScale = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
+    const vDot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const vCross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const vNorm = (a) => Math.hypot(a[0], a[1], a[2]);
+    const vUnit = (a, fb = [0, 0, 1]) => { const n = vNorm(a); return n < 1e-8 ? fb : [a[0] / n, a[1] / n, a[2] / n]; };
+    const vLerp = (a, b, u) => [a[0] + u * (b[0] - a[0]), a[1] + u * (b[1] - a[1]), a[2] + u * (b[2] - a[2])];
+    const clamp = (v, lo, hi) => (v < lo ? lo : (v > hi ? hi : v));
+
+    function rotAxisAngle(v, axis, rad) {
+      if (Math.abs(rad) < 1e-8) return v;
+      const k = vUnit(axis);
+      const c = Math.cos(rad), s = Math.sin(rad);
+      const kxv = vCross(k, v), kdv = vDot(k, v);
+      return [
+        v[0] * c + kxv[0] * s + k[0] * kdv * (1 - c),
+        v[1] * c + kxv[1] * s + k[1] * kdv * (1 - c),
+        v[2] * c + kxv[2] * s + k[2] * kdv * (1 - c),
+      ];
+    }
+
+    function solveTwoBoneIK(root, target, l1, l2, poleHint) {
+      const diff = vSub(target, root);
+      const dist = vNorm(diff);
+      const d = clamp(dist, Math.abs(l1 - l2) + 1e-4, l1 + l2 - 1e-4);
+      const u = vUnit(diff, [0, 0, -1]);
+      let pRaw = vSub(poleHint, vScale(u, vDot(poleHint, u)));
+      if (vNorm(pRaw) < 1e-6) pRaw = vCross(u, Math.abs(u[0]) < 0.85 ? [1, 0, 0] : [0, 1, 0]);
+      const p = vUnit(pRaw);
+      const x = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
+      const y = Math.sqrt(Math.max(0, l1 * l1 - x * x));
+      return [vAdd(root, vAdd(vScale(u, x), vScale(p, y))), vAdd(root, vScale(u, d))];
+    }
+
+    function selectClipJS(shot) {
+      const st = shot.shot_type || 'clear';
+      const hz = shot.hit_pos?.[2] ?? 1.5;
+      if (shot.is_jump_stroke && ['smash', 'wrist_smash', 'clear', 'drop'].includes(st)) return 'jump_smash';
+      if (['net_shot', 'cross_court_net_shot', 'return_net'].includes(st)) return 'net_hairpin_lift';
+      if (['lob', 'defensive_return_lob'].includes(st) && hz < 1.60) return 'net_hairpin_lift';
+      if (['block', 'defensive_return_drive'].includes(st)) return 'defensive_block';
+      if (shot.backhand && hz < 2.15) return 'backhand_lunge';
+      if (['smash', 'wrist_smash', 'clear', 'drop', 'passive_drop', 'rush'].includes(st) && hz >= 1.75) return 'overhead_clear_drop';
+      return 'forehand_lunge';
+    }
+
+    function synthPoseJS(clip, phase, rootXY, side, handedness, h, hitPos, bal, velXY, stridePhase) {
+      const u = clamp(phase, 0, 1);
+      const isLeft = handedness === 'left';
+      const domSign = isLeft ? -1 : 1;
+      const offBal = 1 - clamp(bal ?? 0.9, 0.1, 1.0);
+      const baseYaw = side === 'near' ? 0 : Math.PI;
+      const fwd0 = [Math.sin(baseYaw), Math.cos(baseYaw), 0];
+      const right0 = [Math.cos(baseYaw), -Math.sin(baseYaw), 0];
+      const up = [0, 0, 1];
+      const standZ = 0.525 * h;
+      const [rx, ry] = rootXY;
+      const hitZ = hitPos ? hitPos[2] : (clip === 'jump_smash' ? 2.6 : 1.2);
+      const hitFwd = hitPos ? (hitPos[0] - rx) * fwd0[0] + (hitPos[1] - ry) * fwd0[1] : 0.45;
+      const hitRight = hitPos ? (hitPos[0] - rx) * right0[0] + (hitPos[1] - ry) * right0[1] : domSign * 0.35;
+
+      const locW = (rOff, fOff, zVal, yv = baseYaw) => {
+        const fw = [Math.sin(yv), Math.cos(yv), 0];
+        const rt = [Math.cos(yv), -Math.sin(yv), 0];
+        return [rx + rt[0] * rOff + fw[0] * fOff, ry + rt[1] * rOff + fw[1] * fOff, zVal];
+      };
+
+      const impW = Math.exp(-Math.pow((u - 0.50) / 0.16, 2));
+      const prepW = Math.exp(-Math.pow((u - 0.22) / 0.18, 2));
+      const folW = Math.exp(-Math.pow((u - 0.80) / 0.18, 2));
+
+      let yaw = baseYaw, pelvisZ = standZ - 0.065 * h, pitch = 0.18 + 0.14 * offBal, roll = 0, twist = 0;
+      let lFoot = locW(-0.18 * h, 0.04, 0.02), rFoot = locW(0.18 * h, -0.04, 0.02);
+      let domHand = locW(domSign * 0.18 * h, 0.26 * h, 0.60 * h);
+      let offHand = locW(-domSign * 0.22 * h, 0.20 * h, 0.62 * h);
+      let rDir = vUnit(vAdd(vScale(fwd0, 0.72), [0, 0, 0.68]));
+
+      if (clip === 'split_step') {
+        const hop = u < 0.74 ? Math.sin(Math.PI * clamp(u * 1.35, 0, 1)) : 0;
+        const crouch = u > 0.35 ? Math.sin(Math.PI * clamp((u - 0.35) / 0.65, 0, 1)) : 0;
+        pelvisZ = standZ - 0.06 * h + 0.075 * hop - 0.085 * h * crouch;
+        const sw = (0.20 + 0.07 * crouch) * h;
+        lFoot = locW(-sw, 0.03, 0.02 + 0.055 * hop);
+        rFoot = locW(sw, -0.03, 0.02 + 0.055 * hop);
+        pitch = 0.22 + 0.14 * crouch;
+        domHand = locW(domSign * 0.17 * h, 0.28 * h, pelvisZ + 0.16 * h);
+        offHand = locW(-domSign * 0.22 * h, 0.24 * h, pelvisZ + 0.17 * h);
+      } else if (clip === 'base_recovery') {
+        const sp = Math.hypot(velXY[0], velXY[1]);
+        const amp = clamp(sp / 4.2, 0, 1);
+        const cyc = Math.sin(stridePhase), cycC = Math.cos(stridePhase);
+        if (sp > 0.35) {
+          const vxL = velXY[0] * right0[0] + velXY[1] * right0[1];
+          const vyL = velXY[0] * fwd0[0] + velXY[1] * fwd0[1];
+          yaw = baseYaw + clamp(Math.atan2(vxL, Math.abs(vyL) + 1.2) * 0.35, -0.45, 0.45);
+        }
+        pelvisZ = standZ - (0.055 + 0.035 * amp) * h + 0.022 * Math.abs(cycC) * amp;
+        pitch = 0.16 + 0.12 * amp + 0.10 * offBal;
+        twist = 0.12 * cyc * amp;
+        const sf = 0.19 * h * amp, sz = 0.075 * amp;
+        lFoot = locW(-0.15 * h, sf * cyc, 0.02 + Math.max(0, sz * cycC), yaw);
+        rFoot = locW(0.15 * h, -sf * cyc, 0.02 + Math.max(0, -sz * cycC), yaw);
+        domHand = locW(domSign * 0.18 * h, (0.26 - 0.04 * cyc) * h, pelvisZ + 0.16 * h, yaw);
+        offHand = locW(-domSign * 0.22 * h, (0.18 + 0.05 * cyc) * h, pelvisZ + 0.14 * h, yaw);
+      } else if (clip === 'jump_smash') {
+        const airU = clamp((u - 0.14) / 0.72, 0, 1);
+        const lift = clamp(hitZ - (h * 1.18 + SMPL_SWEETSPOT) + 0.14, 0.26, 0.56) * Math.pow(Math.sin(Math.PI * airU), 0.85);
+        pelvisZ = standZ + lift - 0.11 * h * Math.exp(-Math.pow((u - 0.10) / 0.08, 2)) - 0.10 * h * Math.exp(-Math.pow((u - 0.90) / 0.08, 2));
+        yaw = baseYaw + domSign * (0.58 * prepW + 0.22 * impW - 0.18 * folW);
+        pitch = -0.26 * prepW + 0.18 * impW + 0.28 * folW;
+        roll = -domSign * (0.14 * impW + 0.10 * offBal);
+        twist = domSign * (0.55 * prepW - 0.45 * folW);
+        const ls = domSign * (0.22 * prepW - 0.24 * folW) * h;
+        lFoot = locW(-0.16 * h, ls, 0.02 + Math.max(0, lift * 0.82 - 0.05), yaw);
+        rFoot = locW(0.16 * h, -ls, 0.02 + Math.max(0, lift * 0.75 - 0.02), yaw);
+        offHand = locW(-domSign * 0.22 * h, 0.18 * h, pelvisZ + (0.48 * prepW + 0.22 * impW + 0.10 * folW) * h, yaw);
+        const pH = locW(domSign * 0.28 * h, -0.14 * h, pelvisZ + 0.42 * h, yaw);
+        const iH = locW(domSign * 0.12 * h, 0.18 * h, pelvisZ + 0.58 * h, yaw);
+        const fH = locW(-domSign * 0.18 * h, 0.34 * h, pelvisZ + 0.06 * h, yaw);
+        const pR = vUnit(vAdd(vScale(fwd0, -0.45), [0, 0, 0.89]));
+        const iR = vUnit(vAdd(vScale(fwd0, 0.48), [0, 0, 0.87]));
+        const fR = vUnit(vAdd(vScale(fwd0, 0.55), vAdd(vScale(right0, -domSign * 0.45), [0, 0, -0.70])));
+        if (u < 0.5) { const w = smoothstep(u / 0.5); domHand = vLerp(pH, iH, w); rDir = vUnit(vLerp(pR, iR, w)); }
+        else { const w = smoothstep((u - 0.5) / 0.5); domHand = vLerp(iH, fH, w); rDir = vUnit(vLerp(iR, fR, w)); }
+      } else if (clip === 'overhead_clear_drop') {
+        const hop = clamp(hitZ - (h * 1.16 + SMPL_SWEETSPOT) + 0.05, 0, 0.24) * Math.sin(Math.PI * clamp((u - 0.20) / 0.60, 0, 1));
+        pelvisZ = standZ - 0.045 * h + hop;
+        yaw = baseYaw + domSign * (0.42 * prepW + 0.15 * impW - 0.12 * folW);
+        pitch = -0.15 * prepW + 0.10 * impW + 0.18 * folW;
+        roll = -domSign * clamp(-domSign * hitRight * 0.35, -0.25, 0.35) * (0.5 + 0.5 * impW);
+        twist = domSign * (0.42 * prepW - 0.30 * folW);
+        lFoot = locW(-0.18 * h, 0.12 * h * (1 - u), 0.02 + Math.max(0, hop * 0.7), yaw);
+        rFoot = locW(0.18 * h, -0.12 * h * (1 - u), 0.02 + Math.max(0, hop * 0.7), yaw);
+        offHand = locW(-domSign * 0.24 * h, 0.22 * h, pelvisZ + (0.36 * prepW + 0.20 * impW + 0.14 * folW) * h, yaw);
+        const pH = locW(domSign * 0.26 * h, -0.10 * h, pelvisZ + 0.38 * h, yaw);
+        const iH = locW(domSign * 0.10 * h, 0.20 * h, pelvisZ + 0.55 * h, yaw);
+        const fH = locW(-domSign * 0.12 * h, 0.30 * h, pelvisZ + 0.16 * h, yaw);
+        if (u < 0.5) { domHand = vLerp(pH, iH, smoothstep(u / 0.5)); rDir = vUnit(vAdd(vScale(fwd0, 0.3), [0, 0, 0.94])); }
+        else { domHand = vLerp(iH, fH, smoothstep((u - 0.5) / 0.5)); rDir = vUnit(vAdd(vScale(fwd0, 0.72), [0, 0, -0.35])); }
+      } else if (clip === 'net_hairpin_lift') {
+        const lunge = Math.sin(Math.PI * clamp((u - 0.08) / 0.84, 0, 1));
+        const lowF = clamp((1.45 - hitZ) / 1.15, 0.15, 1.0);
+        pelvisZ = standZ - (0.14 + 0.14 * lowF + 0.04 * offBal) * h * lunge - 0.05 * h;
+        yaw = baseYaw + clamp(Math.atan2(hitRight, Math.max(0.35, hitFwd)) * 0.55, -0.55, 0.55);
+        pitch = (0.28 + 0.22 * lowF) * lunge + 0.12;
+        const leadF = (0.34 + 0.10 * lowF) * h * lunge, trailF = -(0.28 + 0.08 * lowF) * h * lunge;
+        if (isLeft) { lFoot = locW(-0.14 * h, leadF, 0.02, yaw); rFoot = locW(0.18 * h, trailF, 0.02, yaw); }
+        else { rFoot = locW(0.14 * h, leadF, 0.02, yaw); lFoot = locW(-0.18 * h, trailF, 0.02, yaw); }
+        offHand = locW(-domSign * (0.28 + 0.16 * lunge) * h, -(0.16 + 0.18 * lunge) * h, pelvisZ + 0.24 * h, yaw);
+        domHand = locW(domSign * 0.16 * h, (0.34 + 0.16 * lunge) * h, Math.max(0.38, hitZ - 0.12), yaw);
+        rDir = vUnit(vAdd(vScale(fwd0, 0.86), [0, 0, u >= 0.48 ? 0.50 : 0.18]));
+      } else if (clip === 'backhand_lunge') {
+        const lunge = Math.sin(Math.PI * clamp((u - 0.10) / 0.82, 0, 1));
+        pelvisZ = standZ - (0.12 + 0.09 * offBal) * h * lunge - 0.05 * h;
+        yaw = baseYaw - domSign * 0.55 * lunge;
+        pitch = 0.24 * lunge + 0.14;
+        twist = -domSign * (0.48 * prepW - 0.28 * folW);
+        if (isLeft) { lFoot = locW(-domSign * 0.24 * h * lunge, 0.24 * h * lunge, 0.02, baseYaw); rFoot = locW(domSign * 0.18 * h, -0.20 * h * lunge, 0.02, baseYaw); }
+        else { rFoot = locW(-domSign * 0.24 * h * lunge, 0.24 * h * lunge, 0.02, baseYaw); lFoot = locW(domSign * 0.18 * h, -0.20 * h * lunge, 0.02, baseYaw); }
+        offHand = locW(domSign * 0.22 * h, -0.18 * h * lunge, pelvisZ + 0.24 * h, baseYaw);
+        domHand = locW(-domSign * (0.18 + 0.18 * lunge) * h, (0.22 + 0.16 * impW) * h, clamp(hitZ - 0.15, 0.45, 1.85), baseYaw);
+        rDir = vUnit(vAdd(vScale(fwd0, 0.68), vAdd(vScale(right0, -domSign * 0.56), [0, 0, 0.46])));
+      } else if (clip === 'defensive_block') {
+        const sq = 0.55 + 0.45 * Math.sin(Math.PI * clamp((u - 0.10) / 0.80, 0, 1));
+        pelvisZ = standZ - (0.15 + 0.08 * offBal) * h * sq;
+        pitch = 0.30 * sq + 0.12;
+        lFoot = locW(-0.27 * h, 0.06 * h, 0.02);
+        rFoot = locW(0.27 * h, -0.04 * h, 0.02);
+        offHand = locW(-domSign * 0.25 * h, 0.18 * h, pelvisZ + 0.15 * h);
+        domHand = locW(domSign * 0.08 * h, (0.28 + 0.14 * impW) * h, pelvisZ + 0.16 * h);
+        rDir = vUnit(vAdd(vScale(fwd0, 0.82), vAdd(vScale(right0, -domSign * 0.28), [0, 0, 0.50])));
+      } else {
+        const lunge = Math.sin(Math.PI * clamp((u - 0.10) / 0.82, 0, 1));
+        pelvisZ = standZ - (0.11 + 0.08 * offBal) * h * lunge - 0.05 * h;
+        yaw = baseYaw + domSign * (0.25 * prepW + 0.18 * lunge);
+        pitch = 0.24 * lunge + 0.14;
+        if (isLeft) { lFoot = locW(domSign * 0.28 * h * lunge, 0.24 * h * lunge, 0.02, yaw); rFoot = locW(-domSign * 0.20 * h, -0.18 * h * lunge, 0.02, yaw); }
+        else { rFoot = locW(domSign * 0.28 * h * lunge, 0.24 * h * lunge, 0.02, yaw); lFoot = locW(-domSign * 0.20 * h, -0.18 * h * lunge, 0.02, yaw); }
+        offHand = locW(-domSign * (0.26 + 0.14 * lunge) * h, -0.12 * h * lunge, pelvisZ + 0.22 * h, yaw);
+        domHand = locW(domSign * (0.28 + 0.12 * lunge) * h, (0.20 + 0.18 * impW) * h, clamp(hitZ - 0.15, 0.45, 1.85), yaw);
+        rDir = vUnit(vAdd(vScale(fwd0, 0.72), vAdd(vScale(right0, domSign * 0.48), [0, 0, 0.45])));
+      }
+
+      if (hitPos && clip !== 'split_step' && clip !== 'base_recovery') {
+        const shApprox = locW(domSign * 0.11 * h, 0.04 * h, pelvisZ + 0.25 * h, yaw);
+        const toHit = vSub(hitPos, shApprox);
+        const aimDir = vUnit(toHit, rDir);
+        const ikHand = vSub(hitPos, vScale(aimDir, SMPL_SWEETSPOT));
+        domHand = vLerp(domHand, ikHand, impW);
+        rDir = vUnit(vLerp(rDir, aimDir, impW));
+      }
+
+      const fwd = [Math.sin(yaw), Math.cos(yaw), 0];
+      const right = [Math.cos(yaw), -Math.sin(yaw), 0];
+      let tUp = rotAxisAngle(up, right, pitch);
+      const tFwd = rotAxisAngle(fwd, right, pitch);
+      tUp = rotAxisAngle(tUp, tFwd, roll);
+      const tRight = vUnit(vCross(tFwd, tUp), right);
+      const uFwd = rotAxisAngle(tFwd, tUp, twist);
+      const uRight = vUnit(vCross(uFwd, tUp), tRight);
+
+      const J = new Array(24);
+      J[0] = [rx, ry, pelvisZ];
+      J[1] = vAdd(J[0], vAdd(vScale(right, -SMPL_RATIOS.hip_lat * h), [0, 0, -SMPL_RATIOS.hip_down * h]));
+      J[2] = vAdd(J[0], vAdd(vScale(right, SMPL_RATIOS.hip_lat * h), [0, 0, -SMPL_RATIOS.hip_down * h]));
+      J[3] = vAdd(J[0], vScale(vUnit(vLerp(up, tUp, 0.45)), SMPL_RATIOS.spine1 * h));
+      J[6] = vAdd(J[3], vScale(vUnit(vLerp(up, tUp, 0.80)), SMPL_RATIOS.spine2 * h));
+      J[9] = vAdd(J[6], vScale(vUnit(tUp), SMPL_RATIOS.spine3 * h));
+      J[12] = vAdd(J[9], vScale(vUnit(vLerp(tUp, up, 0.35)), SMPL_RATIOS.neck * h));
+      J[15] = vAdd(J[12], vScale(vUnit(vLerp(tUp, up, 0.55)), SMPL_RATIOS.head * h));
+      J[13] = vAdd(J[9], vAdd(vScale(uRight, -SMPL_RATIOS.collar_lat * h), vScale(tUp, SMPL_RATIOS.collar_up * h)));
+      J[14] = vAdd(J[9], vAdd(vScale(uRight, SMPL_RATIOS.collar_lat * h), vScale(tUp, SMPL_RATIOS.collar_up * h)));
+      J[16] = vAdd(J[13], vAdd(vScale(uRight, -SMPL_RATIOS.shoulder_lat * h), vScale(tUp, -SMPL_RATIOS.shoulder_down * h)));
+      J[17] = vAdd(J[14], vAdd(vScale(uRight, SMPL_RATIOS.shoulder_lat * h), vScale(tUp, -SMPL_RATIOS.shoulder_down * h)));
+
+      const lTh = SMPL_RATIOS.thigh * h, lSh = SMPL_RATIOS.shin * h, lFt = SMPL_RATIOS.foot * h;
+      const lAnkT = [lFoot[0] - fwd[0] * lFt * 0.72, lFoot[1] - fwd[1] * lFt * 0.72, Math.max(0.045, lFoot[2] + 0.032)];
+      const rAnkT = [rFoot[0] - fwd[0] * lFt * 0.72, rFoot[1] - fwd[1] * lFt * 0.72, Math.max(0.045, rFoot[2] + 0.032)];
+      [J[4], J[7]] = solveTwoBoneIK(J[1], lAnkT, lTh, lSh, vUnit(vAdd(vScale(fwd, 0.92), vScale(right, -0.35))));
+      [J[5], J[8]] = solveTwoBoneIK(J[2], rAnkT, lTh, lSh, vUnit(vAdd(vScale(fwd, 0.92), vScale(right, 0.35))));
+      J[10] = vAdd(J[7], vScale(vUnit(vAdd(vScale(fwd, 0.94), vAdd(vScale(right, -0.18), [0, 0, -0.22]))), lFt));
+      J[11] = vAdd(J[8], vScale(vUnit(vAdd(vScale(fwd, 0.94), vAdd(vScale(right, 0.18), [0, 0, -0.22]))), lFt));
+
+      const lUa = SMPL_RATIOS.upper_arm * h, lFa = SMPL_RATIOS.forearm * h, lHa = SMPL_RATIOS.hand * h;
+      const [dSh, dEl, dWr, dHa] = isLeft ? [16, 18, 20, 22] : [17, 19, 21, 23];
+      const [oSh, oEl, oWr, oHa] = isLeft ? [17, 19, 21, 23] : [16, 18, 20, 22];
+      const dSide = vScale(uRight, domSign), oSide = vScale(uRight, -domSign);
+      const dPole = (clip === 'jump_smash' || clip === 'overhead_clear_drop')
+        ? vUnit(vAdd(vScale(right0, domSign * 0.65), [0, 0, 0.70]))
+        : vUnit(vAdd(vScale(dSide, 0.65), vAdd(vScale(uFwd, -0.25), [0, 0, -0.60])));
+      const oPole = vUnit(vAdd(vScale(oSide, 0.70), vAdd(vScale(uFwd, -0.35), [0, 0, -0.55])));
+      [J[dEl], J[dWr]] = solveTwoBoneIK(J[dSh], vSub(domHand, vScale(rDir, lHa)), lUa, lFa, dPole);
+      [J[oEl], J[oWr]] = solveTwoBoneIK(J[oSh], vSub(offHand, vScale(vUnit(vSub(offHand, J[oSh]), oSide), lHa)), lUa, lFa, oPole);
+      J[dHa] = vAdd(J[dWr], vScale(rDir, lHa));
+      J[oHa] = vAdd(J[oWr], vScale(vUnit(vSub(J[oWr], J[oEl]), oSide), lHa));
+
+      const minZ = Math.min(J[7][2], J[8][2], J[10][2], J[11][2]);
+      if (minZ < 0.015) {
+        const dz = 0.015 - minZ;
+        for (let i = 0; i < 24; i++) J[i] = [J[i][0], J[i][1], J[i][2] + dz];
+      }
+      const grip = J[dHa];
+      return { joints: J, racket_grip: grip, racket_tip: vAdd(grip, vScale(rDir, SMPL_RACKET_LEN)), motion_clip: clip, handedness };
+    }
+
+    function attachClientSkeletons(normalized) {
+      const pA = normalized.players.A, pB = normalized.players.B;
+      const omega = (Math.log(2) / 0.085) * 1.68;
+
+      for (const rally of normalized.rallies) {
+        const frames = rally.frames || [];
+        const shots = rally.shots || [];
+        if (!frames.length) continue;
+
+        for (const key of ['A', 'B']) {
+          const isA = key === 'A';
+          const prof = isA ? pA : pB;
+          const pField = isA ? 'player_A' : 'player_B';
+          const skField = isA ? 'skeleton_a' : 'skeleton_b';
+
+          const wins = [];
+          shots.forEach((s, idx) => {
+            const tHit = s.hit_time ?? 0;
+            if (s.player === key) {
+              const clip = selectClipJS(s);
+              const prep = clip === 'jump_smash' ? 0.35 : 0.28;
+              const fol = clip === 'jump_smash' ? 0.31 : 0.26;
+              wins.push({ tStart: Math.max(0, tHit - prep), tEnd: tHit + fol, tImpact: tHit, clip, hitPos: s.hit_pos, bal: s.balance_score ?? 0.9 });
+            } else if (idx > 0 || tHit > 0.05) {
+              wins.push({ tStart: Math.max(0, tHit - 0.04), tEnd: tHit + 0.22, tImpact: tHit + 0.09, clip: 'split_step', hitPos: null, bal: 0.92 });
+            }
+          });
+          wins.sort((a, b) => a.tImpact - b.tImpact);
+          for (let i = 0; i < wins.length - 1; i++) {
+            if (wins[i].tEnd > wins[i + 1].tStart) {
+              const mid = 0.5 * (wins[i].tImpact + wins[i + 1].tImpact);
+              wins[i].tEnd = Math.min(wins[i].tEnd, mid);
+              wins[i + 1].tStart = Math.max(wins[i + 1].tStart, mid);
+            }
+          }
+
+          let jOff = Array.from({ length: 24 }, () => [0, 0, 0]);
+          let rOff = [0, 0, 0];
+          let prevClip = null, prevPose = null, prevT = frames[0].t ?? 0, strideAcc = 0, wIdx = 0;
+
+          for (let fi = 0; fi < frames.length; fi++) {
+            const fr = frames[fi];
+            const t = fr.t ?? 0;
+            const dt = fi > 0 ? Math.max(1e-4, t - prevT) : 1 / 60;
+            const pos = fr[pField]?.pos || [0, isA ? -3 : 3, 0];
+            const bal = fr[pField]?.balance ?? 0.9;
+            let vx = 0, vy = 0;
+            if (fi + 1 < frames.length) {
+              const np = frames[fi + 1][pField]?.pos || pos;
+              const ndt = Math.max(1e-4, (frames[fi + 1].t ?? t + dt) - t);
+              vx = (np[0] - pos[0]) / ndt; vy = (np[1] - pos[1]) / ndt;
+            }
+            strideAcc += Math.hypot(vx, vy) * dt * 3.8;
+
+            while (wIdx < wins.length && t > wins[wIdx].tEnd) wIdx++;
+            const win = (wIdx < wins.length && t >= wins[wIdx].tStart && t <= wins[wIdx].tEnd) ? wins[wIdx] : null;
+            const clip = win ? win.clip : 'base_recovery';
+            let phase = 0.5;
+            if (win) {
+              phase = t <= win.tImpact
+                ? clamp(0.5 * (t - win.tStart) / Math.max(win.tImpact - win.tStart, 1e-4), 0, 0.5)
+                : clamp(0.5 + 0.5 * (t - win.tImpact) / Math.max(win.tEnd - win.tImpact, 1e-4), 0.5, 1);
+            }
+            const raw = synthPoseJS(clip, phase, [pos[0], pos[1]], prof.side, prof.handedness, prof.height_m, win?.hitPos || null, win ? Math.min(bal, win.bal) : bal, [vx, vy], strideAcc);
+
+            if (prevPose && clip !== prevClip) {
+              jOff = prevPose.joints.map((p, j) => vSub(p, raw.joints[j]));
+              rOff = vSub(vUnit(vSub(prevPose.racket_tip, prevPose.racket_grip)), vUnit(vSub(raw.racket_tip, raw.racket_grip)));
+            }
+            let decay = Math.exp(-omega * dt) * (1 + omega * dt);
+            if (win?.hitPos && Math.abs(t - win.tImpact) < 0.08) decay *= smoothstep(Math.abs(t - win.tImpact) / 0.08);
+            jOff = jOff.map(o => vScale(o, decay));
+            rOff = vScale(rOff, decay);
+
+            const joints = raw.joints.map((p, j) => vAdd(p, jOff[j]));
+            const minZ = Math.min(joints[7][2], joints[8][2], joints[10][2], joints[11][2]);
+            if (minZ < 0.015) {
+              const dz = 0.015 - minZ;
+              for (let j = 0; j < 24; j++) joints[j] = [joints[j][0], joints[j][1], joints[j][2] + dz];
+            }
+            const domIdx = prof.handedness === 'left' ? 22 : 23;
+            const grip = joints[domIdx];
+            const rawR = vUnit(vSub(raw.racket_tip, raw.racket_grip));
+            const rDir = vUnit(vAdd(rawR, rOff), rawR);
+            const pose = { joints, racket_grip: grip, racket_tip: vAdd(grip, vScale(rDir, SMPL_RACKET_LEN)), motion_clip: clip, handedness: prof.handedness };
+            fr[skField] = pose;
+            prevPose = pose; prevClip = clip; prevT = t;
+          }
+        }
+      }
+    }
+
+    function lerpSkeleton(s0, s1, alpha) {
+      if (!s0) return s1 || null;
+      if (!s1 || !s1.joints || s1.joints.length < 24) return s0;
+      const joints = new Array(24);
+      for (let i = 0; i < 24; i++) {
+        const a = s0.joints[i], b = s1.joints[i];
+        joints[i] = [a[0] + alpha * (b[0] - a[0]), a[1] + alpha * (b[1] - a[1]), a[2] + alpha * (b[2] - a[2])];
+      }
+      const g0 = s0.racket_grip, g1 = s1.racket_grip;
+      const t0 = s0.racket_tip, t1 = s1.racket_tip;
+      return {
+        joints,
+        racket_grip: (g0 && g1) ? [g0[0] + alpha * (g1[0] - g0[0]), g0[1] + alpha * (g1[1] - g0[1]), g0[2] + alpha * (g1[2] - g0[2])] : g0,
+        racket_tip: (t0 && t1) ? [t0[0] + alpha * (t1[0] - t0[0]), t0[1] + alpha * (t1[1] - t0[1]), t0[2] + alpha * (t1[2] - t0[2])] : t0,
+        motion_clip: s0.motion_clip,
+        handedness: s0.handedness,
+      };
+    }
+
     // 3D Shuttlecock (cork dome + tapered feather skirt + glowing halo)
     const shuttleGroup = new THREE.Group();
     const cork = new THREE.Mesh(
@@ -1310,6 +1843,8 @@
       loop: true,
       showArc: true,
       lastShotIdx: -1,
+      avatarMode: 'skeleton',
+      hasSkeleton: false,
     };
 
     const el = {
@@ -1338,6 +1873,7 @@
       scrubber: document.getElementById('scrubber'),
       shotTicks: document.getElementById('shot-ticks'),
       btnPlay: document.getElementById('btn-play'),
+      btnAvatarMode: document.getElementById('btn-avatar-mode'),
       rallySelect: document.getElementById('rally-select'),
       toast: document.getElementById('status-toast'),
     };
@@ -1350,9 +1886,30 @@
       showToast._t = setTimeout(() => { el.toast.style.display = 'none'; }, 3800);
     }
 
-    function loadReplay(raw, label = '') {
+    function syncAvatarVisibility() {
+      const useSkel = state.hasSkeleton && state.avatarMode === 'skeleton';
+      skeletonA.root.visible = useSkel;
+      skeletonB.root.visible = useSkel;
+      avatarA.root.visible = !useSkel;
+      avatarB.root.visible = !useSkel;
+      el.btnAvatarMode.textContent = useSkel ? 'Avatar: Skeleton' : 'Avatar: Capsule';
+      el.btnAvatarMode.classList.toggle('active', useSkel);
+    }
+
+    function loadReplay(raw, label = '', { isShowcase = false } = {}) {
       try {
         const normalized = normalizeReplayData(raw);
+        const alreadyHasSkel = normalized.rallies.some(r =>
+          Array.isArray(r.frames) && r.frames.some(fr => fr.skeleton_a && fr.skeleton_b)
+        );
+        if (!alreadyHasSkel && isShowcase) {
+          attachClientSkeletons(normalized);
+        }
+        state.hasSkeleton = normalized.rallies.some(r =>
+          Array.isArray(r.frames) && r.frames.some(fr => fr.skeleton_a && fr.skeleton_b)
+        );
+        state.avatarMode = state.hasSkeleton ? 'skeleton' : 'capsule';
+
         state.replay = normalized;
         state.rallyIdx = 0;
 
@@ -1366,7 +1923,17 @@
         avatarA.frame.material.color.set(pA.jersey_color);
         avatarB.jerseyMat.color.set(pB.jersey_color);
         avatarB.frame.material.color.set(pB.jersey_color);
-        el.subtitle.textContent = `${pA.display_name} vs ${pB.display_name}${label ? ' · ' + label : ''}`;
+        skeletonA.jerseyMat.color.set(pA.jersey_color);
+        skeletonA.jerseyMat.emissive.set(pA.jersey_color);
+        skeletonA.frameMat.color.set(pA.jersey_color);
+        skeletonA.frameMat.emissive.set(pA.jersey_color);
+        skeletonB.jerseyMat.color.set(pB.jersey_color);
+        skeletonB.jerseyMat.emissive.set(pB.jersey_color);
+        skeletonB.frameMat.color.set(pB.jersey_color);
+        skeletonB.frameMat.emissive.set(pB.jersey_color);
+        syncAvatarVisibility();
+        const modeTag = state.hasSkeleton ? 'SMPL-24 Skeleton' : 'Capsule';
+        el.subtitle.textContent = `${pA.display_name} vs ${pB.display_name}${label ? ' · ' + label : ''} · ${modeTag}`;
 
         el.rallySelect.innerHTML = '';
         normalized.rallies.forEach((r, idx) => {
@@ -1553,16 +2120,30 @@
       const shadowScale = Math.max(0.35, 1.0 - sPos[2] * 0.11);
       shuttleShadow.scale.setScalar(shadowScale);
 
-      // Position Avatars A & B
-      const aVec = physToThree([pAPos[0], pAPos[1], 0]);
-      avatarA.root.position.set(aVec.x, 0, aVec.z);
-      avatarA.body.position.y = pAPos[2] || 0;
-      applyBalanceColor(avatarA.ringMat, f0.player_A.balance ?? 0.9);
+      // Position Avatars A & B (Stage-2 SMPL-24 Skeleton or Stage-1 Capsule fallback)
+      const frameHasSkel = !!(f0.skeleton_a && f0.skeleton_b);
+      const renderSkel = state.avatarMode === 'skeleton' && frameHasSkel;
+      skeletonA.root.visible = renderSkel;
+      skeletonB.root.visible = renderSkel;
+      avatarA.root.visible = !renderSkel;
+      avatarB.root.visible = !renderSkel;
 
-      const bVec = physToThree([pBPos[0], pBPos[1], 0]);
-      avatarB.root.position.set(bVec.x, 0, bVec.z);
-      avatarB.body.position.y = pBPos[2] || 0;
-      applyBalanceColor(avatarB.ringMat, f0.player_B.balance ?? 0.9);
+      if (renderSkel) {
+        const skA = lerpSkeleton(f0.skeleton_a, f1.skeleton_a, alpha);
+        const skB = lerpSkeleton(f0.skeleton_b, f1.skeleton_b, alpha);
+        skeletonA.updateFromSkeleton(skA, f0.player_A.balance ?? 0.9);
+        skeletonB.updateFromSkeleton(skB, f0.player_B.balance ?? 0.9);
+      } else {
+        const aVec = physToThree([pAPos[0], pAPos[1], 0]);
+        avatarA.root.position.set(aVec.x, 0, aVec.z);
+        avatarA.body.position.y = pAPos[2] || 0;
+        applyBalanceColor(avatarA.ringMat, f0.player_A.balance ?? 0.9);
+
+        const bVec = physToThree([pBPos[0], pBPos[1], 0]);
+        avatarB.root.position.set(bVec.x, 0, bVec.z);
+        avatarB.body.position.y = pBPos[2] || 0;
+        applyBalanceColor(avatarB.ringMat, f0.player_B.balance ?? 0.9);
+      }
 
       // Dynamic racket swing cue around active shot impact
       const shotIdx = f0.shot_idx ?? 0;
@@ -1624,6 +2205,16 @@
     // =========================================================================
     document.querySelectorAll('[data-cam]').forEach(btn => {
       btn.addEventListener('click', () => setCameraPreset(btn.dataset.cam));
+    });
+
+    el.btnAvatarMode.addEventListener('click', () => {
+      if (!state.hasSkeleton) {
+        showToast('No SMPL-24 skeleton frames in this replay — showing Capsule fallback.');
+        return;
+      }
+      state.avatarMode = state.avatarMode === 'skeleton' ? 'capsule' : 'skeleton';
+      syncAvatarVisibility();
+      if (state.replay) updateFrameAtTime(state.time);
     });
 
     el.btnPlay.addEventListener('click', () => {
@@ -1734,7 +2325,7 @@
     // 7. Boot Embedded Showcase & Render Loop
     // =========================================================================
     const embeddedJson = JSON.parse(document.getElementById('embedded-sample').textContent);
-    loadReplay(embeddedJson, 'Showcase');
+    loadReplay(embeddedJson, 'Showcase', { isShowcase: true });
 
     let lastTs = performance.now();
     let endPauseAcc = 0;
