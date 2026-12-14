@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Avatar Studio — 3DGS アバター再生</title>
+  <!--
+    3D Gaussian avatars (LHM++) driven by GVHMR SMPL-X motion, rendered with Spark 2.x skinning.
+    Data comes from work/avatar_lhmpp/web/ (built by pipelines/avatar/build_avatar_bundle.py and
+    export_avatar_motion.py) and is NOT in the repo. Serve the repo root locally:
+        python3 -m http.server 8000
+        open http://localhost:8000/sim/viewer/avatar_studio.html
+    Query: ?manifest=<url>  ?mode=lbs|dq  ?selftest=1
+  -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
+      "@sparkjsdev/spark": "https://cdn.jsdelivr.net/npm/@sparkjsdev/spark@2.4.0/dist/spark.module.js"
+    }
+  }
+  </script>
+  <style>
+    :root { --bg:#111418; --panel:#1b2027; --line:#2c333d; --text:#e6e9ee; --muted:#9aa4b2; --accent:#e0a526; --b:#4ea1ff; }
+    * { box-sizing: border-box; }
+    html, body { margin:0; height:100%; background:var(--bg); color:var(--text);
+      font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif; }
+    #app { display:grid; grid-template-columns: 300px 1fr; height:100%; }
+    #panel { background:var(--panel); border-right:1px solid var(--line); padding:14px; overflow:auto; }
+    #panel h1 { font-size:15px; margin:0 0 2px; }
+    #panel .sub { color:var(--muted); font-size:11px; margin-bottom:12px; }
+    fieldset { border:1px solid var(--line); border-radius:8px; margin:0 0 12px; padding:8px 10px 10px; }
+    legend { color:var(--muted); font-size:11px; padding:0 4px; }
+    label { display:block; color:var(--muted); font-size:11px; margin:6px 0 2px; }
+    select, input[type=range] { width:100%; }
+    select { background:#0f1318; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:4px 6px; }
+    .row { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+    button { background:#0f1318; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:4px 9px; cursor:pointer; }
+    button.active { border-color:var(--accent); color:var(--accent); }
+    .chk { display:flex; align-items:center; gap:6px; color:var(--text); font-size:12px; margin:4px 0; }
+    .slotA legend { color:var(--accent); } .slotB legend { color:var(--b); }
+    #stage { position:relative; }
+    #stage canvas { display:block; }
+    #hud { position:absolute; left:12px; top:10px; font-variant-numeric: tabular-nums; color:var(--muted); pointer-events:none; }
+    #hud b { color:var(--text); }
+    #msg { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center;
+      color:var(--muted); padding:40px; pointer-events:none; white-space:pre-line; }
+    #bar { position:absolute; left:12px; right:12px; bottom:10px; display:flex; gap:8px; align-items:center;
+      background:rgba(17,20,24,.82); border:1px solid var(--line); border-radius:8px; padding:6px 10px; }
+    #bar input { flex:1; }
+    .note { color:var(--muted); font-size:11px; margin-top:6px; }
+  </style>
+</head>
+<body>
+<div id="app">
+  <div id="panel">
+    <h1>Avatar Studio</h1>
+    <div class="sub">LHM++ 3DGS アバター × GVHMR 動作 × Spark 2.4 スキニング</div>
+
+    <fieldset class="slotA"><legend>A</legend>
+      <label>選手</label><select id="a-player"></select>
+      <label>体型（betas）</label><select id="a-variant"></select>
+      <label>クリップ</label><select id="a-clip"></select>
+    </fieldset>
+    <fieldset class="slotB"><legend>B（比較・任意）</legend>
+      <label>選手</label><select id="b-player"></select>
+      <label>体型（betas）</label><select id="b-variant"></select>
+      <label>クリップ</label><select id="b-clip"></select>
+    </fieldset>
+
+    <fieldset><legend>表示</legend>
+      <div class="chk"><input type="checkbox" id="show-avatar" checked><span>アバター</span></div>
+      <div class="chk"><input type="checkbox" id="show-skel"><span>GVHMR 骨格（棒人形）</span></div>
+      <div class="chk"><input type="checkbox" id="show-grid" checked><span>床グリッド</span></div>
+      <div class="chk"><input type="checkbox" id="follow" checked><span>カメラを骨盤に追従</span></div>
+      <label>カメラ</label>
+      <div class="row" id="cams">
+        <button data-cam="front">正面</button><button data-cam="side">横</button>
+        <button data-cam="back">背面</button><button data-cam="threeq" class="active">3/4</button>
+        <button data-cam="top">上</button>
+      </div>
+      <label>速度</label>
+      <div class="row" id="speeds">
+        <button data-s="0.1">0.1×</button><button data-s="0.25">0.25×</button>
+        <button data-s="0.5">0.5×</button><button data-s="1" class="active">1×</button>
+      </div>
+      <div class="note">A と B はインパクトの瞬間で揃えて再生します。B は左右に 1.4 m ずらして並べます。</div>
+    </fieldset>
+    <div class="note" id="info"></div>
+  </div>
+  <div id="stage">
+    <div id="hud"></div>
+    <div id="msg">読み込み中…</div>
+    <div id="bar">
+      <button id="play">⏸</button>
+      <button id="impact" title="インパクトへ">◎</button>
+      <input type="range" id="scrub" min="0" max="1000" value="0" />
+      <span id="tlabel" style="min-width:120px;text-align:right;font-variant-numeric:tabular-nums"></span>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { SparkRenderer, SplatMesh, SplatSkinning, SplatSkinningMode } from '@sparkjsdev/spark';
+
+const params = new URLSearchParams(location.search);
+const MANIFEST = params.get('manifest') || '../../work/avatar_lhmpp/web/manifest.json';
+const MODE = (params.get('mode') || 'lbs').toLowerCase() === 'dq'
+  ? SplatSkinningMode.DUAL_QUATERNION : SplatSkinningMode.LINEAR_BLEND;
+const SIDE_X = 0.7;
+const $ = (id) => document.getElementById(id);
+const msg = (t) => { $('msg').textContent = t || ''; };
+
+// ---------------------------------------------------------------- scene
+const stage = $('stage');
+const renderer = new THREE.WebGLRenderer({ antialias: false });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+stage.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x15191f);
+const camera = new THREE.PerspectiveCamera(40, 1, 0.05, 100);
+camera.position.set(2.6, 1.6, 3.2);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 1.0, 0);
+controls.enableDamping = true;
+const isCov = MODE === SplatSkinningMode.LINEAR_BLEND;
+// LBS needs covariance splats; with covSplats the accumulator must use the extended encoding too
+const spark = new SparkRenderer({ renderer, covSplats: isCov, accumExtSplats: isCov });
+scene.add(spark);
+
+const grid = new THREE.GridHelper(8, 16, 0x3a4350, 0x262c35);
+scene.add(grid);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(8, 8),
+  new THREE.MeshBasicMaterial({ color: 0x1f6b4a, transparent: true, opacity: 0.25, depthWrite: false }));
+floor.rotation.x = -Math.PI / 2;
+floor.position.y = -0.002;
+scene.add(floor);
+
+function resize() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  renderer.setSize(w, h, false);
+  renderer.domElement.style.width = w + 'px';
+  renderer.domElement.style.height = h + 'px';
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ---------------------------------------------------------------- SMPL-X FK
+const _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _one = new THREE.Vector3(1, 1, 1);
+const _L = new THREE.Matrix4(), _T = new THREE.Matrix4();
+function aaToQuat(x, y, z, q) {
+  const th = Math.hypot(x, y, z);
+  if (th < 1e-12) return q.set(0, 0, 0, 1);
+  const s = Math.sin(th / 2) / th;
+  return q.set(x * s, y * s, z * s, Math.cos(th / 2));
+}
+/** bones[j] = T(rootPos - J0) * G_j * T(-J_j): maps zero-pose points to posed world points. */
+function computeBones(skel, rootAA, bodyAA, rootPos, G, bones) {
+  const J = skel.rest_joints, par = skel.parents, n = J.length;
+  for (let j = 0; j < n; j++) {
+    if (j === 0) aaToQuat(rootAA[0], rootAA[1], rootAA[2], _q);
+    else if (j <= 21) aaToQuat(bodyAA[3 * (j - 1)], bodyAA[3 * (j - 1) + 1], bodyAA[3 * (j - 1) + 2], _q);
+    else _q.set(0, 0, 0, 1);
+    const p = par[j];
+    if (p < 0) _p.set(J[j][0], J[j][1], J[j][2]);
+    else _p.set(J[j][0] - J[p][0], J[j][1] - J[p][1], J[j][2] - J[p][2]);
+    _L.compose(_p, _q, _one);
+    if (p < 0) G[j].copy(_L); else G[j].multiplyMatrices(G[p], _L);
+  }
+  _T.makeTranslation(rootPos[0] - J[0][0], rootPos[1] - J[0][1], rootPos[2] - J[0][2]);
+  for (let j = 0; j < n; j++) {
+    bones[j].copy(G[j]).multiply(_L.makeTranslation(-J[j][0], -J[j][1], -J[j][2])).premultiply(_T);
+  }
+}
+
+// ---------------------------------------------------------------- data
+const cache = new Map();
+async function fetchJSON(url) {
+  if (!cache.has(url)) cache.set(url, fetch(url).then((r) => { if (!r.ok) throw new Error(`${r.status} ${url}`); return r.json(); }));
+  return cache.get(url);
+}
+async function fetchBuf(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${r.status} ${url}`);
+  return r.arrayBuffer();
+}
+const base = new URL(MANIFEST, location.href);
+const rel = (p) => new URL(p, base).href;
+
+class Slot {
+  constructor(name, color, offsetX) {
+    this.name = name;
+    this.group = new THREE.Group();
+    this.group.position.x = offsetX;
+    scene.add(this.group);
+    this.mesh = null; this.skel = null; this.motion = null; this.skinning = null;
+    this.G = Array.from({ length: 55 }, () => new THREE.Matrix4());
+    this.bones = Array.from({ length: 55 }, () => new THREE.Matrix4());
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(23 * 2 * 3), 3));
+    this.lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true }));
+    this.lines.renderOrder = 10;
+    this.group.add(this.lines);
+    this.avatarKey = null;
+  }
+  async setAvatar(player, variant) {
+    const key = player && variant ? `${player}/${variant}` : null;
+    if (key === this.avatarKey) return;
+    this.avatarKey = key;
+    if (this.mesh) { this.group.remove(this.mesh); this.mesh.dispose(); this.mesh = null; this.skinning = null; }
+    if (!key) { this.skel = null; return; }
+    const dir = rel(`${player}/${variant}/`);
+    const [skel, skinBuf] = await Promise.all([fetchJSON(dir + 'skeleton.json'), fetchBuf(dir + 'skin.bin')]);
+    if (key !== this.avatarKey) return;
+    const mesh = new SplatMesh({ url: dir + 'avatar.ply', extSplats: isCov, covSplats: isCov });
+    await mesh.initialized;
+    if (key !== this.avatarKey) { mesh.dispose(); return; }
+    if (mesh.numSplats !== skel.n_splats) throw new Error(`splat count ${mesh.numSplats} != skeleton ${skel.n_splats}`);
+    const sk = new SplatSkinning({ mesh, numSplats: skel.n_splats, numBones: skel.parents.length, mode: MODE });
+    sk.skinData.set(new Uint16Array(skinBuf));
+    sk.skinTexture.needsUpdate = true;
+    mesh.skinning = sk;
+    mesh.updateGenerator();
+    this.mesh = mesh; this.skel = skel; this.skinning = sk;
+    this.group.add(mesh);
+  }
+  async setClip(file) { this.motion = file ? await fetchJSON(rel(file)) : null; }
+  frameAt(tRel) {
+    const m = this.motion;
+    return Math.max(0, Math.min(m.n_frames - 1, Math.round(m.impact_frame + tRel * m.fps)));
+  }
+  pose(f) {
+    const m = this.motion;
+    if (!m) { this.lines.visible = false; if (this.mesh) this.mesh.visible = false; return; }
+    if (this.mesh && this.skel) {
+      computeBones(this.skel, m.root_aa[f], m.body_aa[f], m.pelvis[f], this.G, this.bones);
+      for (let j = 0; j < this.bones.length; j++) {
+        if (MODE === SplatSkinningMode.LINEAR_BLEND) this.skinning.setBoneMatrix(j, this.bones[j]);
+        else { this.bones[j].decompose(_p, _q, new THREE.Vector3()); this.skinning.setBoneQuatPos(j, _q, _p); }
+      }
+      this.skinning.updateBones();
+      this.mesh.visible = $('show-avatar').checked;
+    }
+    const pos = this.lines.geometry.attributes.position.array, J = m.joints24[f], par = m.joints24_parents;
+    let k = 0;
+    for (let j = 1; j < par.length; j++) {
+      for (const i of [j, par[j]]) { pos[k++] = J[i][0]; pos[k++] = J[i][1]; pos[k++] = J[i][2]; }
+    }
+    this.lines.geometry.attributes.position.needsUpdate = true;
+    this.lines.visible = $('show-skel').checked;
+  }
+}
+
+// ---------------------------------------------------------------- UI
+let manifest = null;
+const slots = { a: new Slot('A', 0xe0a526, 0), b: new Slot('B', 0x4ea1ff, 0) };
+const state = { playing: true, speed: 1, t: 0, tMin: -1, tMax: 1, cam: 'threeq' };
+
+function fillSelect(sel, items, value, empty) {
+  sel.innerHTML = '';
+  if (empty) sel.append(new Option(empty, ''));
+  for (const [v, t] of items) sel.append(new Option(t, v));
+  if (value !== undefined && [...sel.options].some((o) => o.value === value)) sel.value = value;
+}
+const VARIANT_LABEL = { pred: 'LHM++ 推定', slim10: '細め（β1 −1）', slim20: 'さらに細め（β1 −2）',
+  gvhmr: 'GVHMR 推定（小柄）', mix50: '中間（50%）', smplx_body: 'SMPL-X 素体（服なし・参考）' };
+const VARIANT_ORDER = ['pred', 'slim10', 'slim20', 'gvhmr', 'mix50', 'smplx_body'];
+function refreshSlotSelects(id, keepClip) {
+  const p = $(`${id}-player`).value;
+  const pl = manifest.players[p];
+  const vs = pl ? [...pl.variants].sort((a, b) => (VARIANT_ORDER.indexOf(a) + 99 * (VARIANT_ORDER.indexOf(a) < 0)) - (VARIANT_ORDER.indexOf(b) + 99 * (VARIANT_ORDER.indexOf(b) < 0))) : [];
+  fillSelect($(`${id}-variant`), vs.map((v) => [v, VARIANT_LABEL[v] || v]), pl?.default_variant);
+  const clips = manifest.clips.filter((c) => c.player_id === p);
+  fillSelect($(`${id}-clip`), clips.map((c) => [c.file, `${c.category_ja || c.category || ''}  ${c.clip_id.replace(/^.*_s1_/, '')}`]), keepClip);
+}
+async function applySlot(id) {
+  const s = slots[id];
+  const p = $(`${id}-player`).value;
+  try {
+    msg(p ? '読み込み中…' : '');
+    await Promise.all([s.setAvatar(p || null, p ? $(`${id}-variant`).value : null),
+      s.setClip(p ? $(`${id}-clip`).value : null)]);
+    layout();
+    msg('');
+  } catch (e) { console.error(e); msg(`読み込みに失敗しました:\n${e.message}`); }
+}
+function layout() {
+  const two = !!slots.b.motion;
+  slots.a.group.position.x = two ? -SIDE_X : 0;
+  slots.b.group.position.x = two ? SIDE_X : 0;
+  const ms = [slots.a.motion, slots.b.motion].filter(Boolean);
+  state.tMin = Math.min(...ms.map((m) => -m.impact_frame / m.fps));
+  state.tMax = Math.max(...ms.map((m) => (m.n_frames - 1 - m.impact_frame) / m.fps));
+  state.t = Math.max(state.tMin, Math.min(state.tMax, state.t));
+  const m = slots.a.motion;
+  if (m) $('info').textContent = `${m.clip_id}\n${m.n_frames} フレーム / ${m.fps} fps / インパクト ${m.impact_frame}`
+    + (slots.a.skel ? `\n体型: ${slots.a.skel.betas_variant}  splats: ${slots.a.skel.n_splats.toLocaleString()}` : '');
+  setCam(state.cam);
+}
+function facing(m) {
+  const J = m.joints24[m.impact_frame];
+  const x = new THREE.Vector3(J[1][0] - J[2][0], 0, J[1][2] - J[2][2]);
+  return new THREE.Vector3().crossVectors(x, new THREE.Vector3(0, 1, 0)).normalize();
+}
+function setCam(name) {
+  state.cam = name;
+  document.querySelectorAll('#cams button').forEach((b) => b.classList.toggle('active', b.dataset.cam === name));
+  const m = slots.a.motion;
+  if (!m) return;
+  const f = facing(m), side = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), f);
+  const two = !!slots.b.motion, d = two ? 4.6 : 3.4;
+  const dir = { front: f.clone(), back: f.clone().negate(), side: side.clone(),
+    threeq: f.clone().multiplyScalar(0.8).add(side.clone().multiplyScalar(0.6)), top: f.clone().multiplyScalar(0.05) }[name];
+  const tgt = new THREE.Vector3(0, 1.0, 0);
+  camera.position.copy(tgt).add(dir.normalize().multiplyScalar(d)).setY(name === 'top' ? 6.5 : 1.45);
+  controls.target.copy(tgt);
+  controls.update();
+}
+
+async function init() {
+  manifest = await fetchJSON(MANIFEST);
+  const players = Object.entries(manifest.players).map(([k, v]) => [k, v.display_name || k]);
+  if (!players.length) throw new Error('manifest に選手がありません');
+  fillSelect($('a-player'), players, players[0][0]);
+  fillSelect($('b-player'), players, '', '（なし）');
+  refreshSlotSelects('a'); refreshSlotSelects('b');
+  for (const id of ['a', 'b']) {
+    $(`${id}-player`).onchange = () => { refreshSlotSelects(id); applySlot(id); };
+    $(`${id}-variant`).onchange = () => applySlot(id);
+    $(`${id}-clip`).onchange = () => applySlot(id);
+  }
+  document.querySelectorAll('#cams button').forEach((b) => b.onclick = () => setCam(b.dataset.cam));
+  document.querySelectorAll('#speeds button').forEach((b) => b.onclick = () => {
+    state.speed = +b.dataset.s;
+    document.querySelectorAll('#speeds button').forEach((x) => x.classList.toggle('active', x === b));
+  });
+  $('show-grid').onchange = () => { grid.visible = floor.visible = $('show-grid').checked; };
+  $('play').onclick = () => { state.playing = !state.playing; $('play').textContent = state.playing ? '⏸' : '▶'; };
+  $('impact').onclick = () => { state.t = 0; state.playing = false; $('play').textContent = '▶'; };
+  $('scrub').oninput = () => {
+    state.playing = false; $('play').textContent = '▶';
+    state.t = state.tMin + ($('scrub').value / 1000) * (state.tMax - state.tMin);
+  };
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space') { e.preventDefault(); $('play').click(); }
+    if (e.code === 'ArrowRight' || e.code === 'ArrowLeft') {
+      state.playing = false; $('play').textContent = '▶';
+      const fps = slots.a.motion?.fps || 25;
+      state.t += (e.code === 'ArrowRight' ? 1 : -1) / fps;
+    }
+  });
+  await applySlot('a');
+  if (params.get('selftest')) await selftest();
+}
+
+// ---------------------------------------------------------------- self test (JS FK + data layout vs LHM++)
+async function selftest() {
+  const s = slots.a, dir = rel(`${$('a-player').value}/${$('a-variant').value}/`);
+  const chk = await fetchJSON(dir + 'check.json').catch(() => null);
+  if (!chk) { console.log('[selftest] no check.json for this variant'); return; }
+  const buf = await fetchBuf(dir + 'avatar.ply');
+  const head = new TextDecoder().decode(new Uint8Array(buf, 0, 2000));
+  const off = head.indexOf('end_header\n') + 11, nProp = (head.match(/property float/g) || []).length;
+  const f32 = new Float32Array(buf.slice(off));
+  const skin = s.skinning.skinData;
+  const root = chk.pose[0], body = chk.pose.slice(1, 22).flat();
+  const J0 = s.skel.rest_joints[0];
+  computeBones(s.skel, root, body, [J0[0] + chk.trans[0], J0[1] + chk.trans[1], J0[2] + chk.trans[2]], s.G, s.bones);
+  let sum = 0, max = 0;
+  const v = new THREE.Vector3(), acc = new THREE.Vector3(), tmp = new THREE.Vector3();
+  chk.idx.forEach((i, k) => {
+    v.set(f32[i * nProp], f32[i * nProp + 1], f32[i * nProp + 2]);
+    acc.set(0, 0, 0);
+    for (let b = 0; b < 4; b++) {
+      const d = skin[i * 4 + b], w = (d & 0xff) / 255, j = d >> 8;
+      if (w > 0) acc.add(tmp.copy(v).applyMatrix4(s.bones[j]).multiplyScalar(w));
+    }
+    const e = acc.distanceTo(tmp.fromArray(chk.posed[k])) * 1000;
+    sum += e; max = Math.max(max, e);
+  });
+  const res = { n: chk.idx.length, mean_mm: +(sum / chk.idx.length).toFixed(2), max_mm: +max.toFixed(2) };
+  console.log('[selftest] JS FK + skin.bin + PLY vs LHM++ posed points:', JSON.stringify(res));
+  window.__selftest = res;
+}
+
+// ---------------------------------------------------------------- loop
+const clock = new THREE.Clock();
+let fpsAcc = 0, fpsN = 0, fpsShown = 0;
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.1);
+  fpsAcc += dt; fpsN++;
+  if (fpsAcc > 0.5) { fpsShown = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; }
+  if (slots.a.motion || slots.b.motion) {
+    if (state.playing) {
+      state.t += dt * state.speed;
+      if (state.t > state.tMax) state.t = state.tMin;
+    }
+    state.t = Math.max(state.tMin, Math.min(state.tMax, state.t));
+    let fA = 0;
+    for (const s of [slots.a, slots.b]) if (s.motion) { const f = s.frameAt(state.t); s.pose(f); if (s === slots.a) fA = f; }
+    else s.pose(0);
+    if (!$('scrub').matches(':active')) $('scrub').value = Math.round(1000 * (state.t - state.tMin) / Math.max(1e-6, state.tMax - state.tMin));
+    $('tlabel').textContent = `${state.t >= 0 ? '+' : ''}${(state.t * 1000).toFixed(0)} ms  f${fA}`;
+    if ($('follow').checked && slots.a.motion && !slots.b.motion) {
+      const p = slots.a.motion.pelvis[fA];
+      const d = new THREE.Vector3(p[0], 1.0, p[2]).sub(controls.target);
+      controls.target.add(d); camera.position.add(d);
+    }
+  }
+  $('hud').innerHTML = `<b>${fpsShown.toFixed(0)}</b> fps · ${MODE === SplatSkinningMode.LINEAR_BLEND ? 'LBS' : 'DQ'}`;
+  controls.update();
+  renderer.render(scene, camera);
+});
+
+init().catch((e) => { console.error(e); msg(`起動に失敗しました:\n${e.message}\n\nmanifest: ${MANIFEST}`); });
+</script>
+</body>
+</html>

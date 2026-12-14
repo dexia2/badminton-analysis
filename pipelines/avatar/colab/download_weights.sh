@@ -40,13 +40,20 @@ for f in files:
             p = f"{out}.part{i:02d}"
             if os.path.exists(p) and os.path.getsize(p) == b - a + 1:
                 return
-            for _ in range(5):
+            tmp = p + ".tmp"  # streamed; a broken connection resumes from the bytes already on disk
+            for _ in range(60):
+                have = os.path.getsize(tmp) if os.path.exists(tmp) else 0
+                if have == b - a + 1:
+                    os.rename(tmp, p); return
                 try:
-                    r = requests.get(url, headers={"Range": f"bytes={a}-{b}"}, timeout=600)
-                    if r.status_code == 206 and len(r.content) == b - a + 1:
-                        open(p, "wb").write(r.content); return
+                    with requests.get(url, headers={"Range": f"bytes={a + have}-{b}"}, stream=True, timeout=120) as r:
+                        if r.status_code != 206:
+                            raise RuntimeError(f"HTTP {r.status_code}")
+                        with open(tmp, "ab") as fh:
+                            for chunk in r.iter_content(1 << 20):
+                                fh.write(chunk)
                 except Exception as e:
-                    print("retry", i, e, flush=True)
+                    print("retry", i, have, e, flush=True)
             raise RuntimeError(f"part {i} failed")
         with cf.ThreadPoolExecutor(n) as ex:
             list(ex.map(part, range(n)))
