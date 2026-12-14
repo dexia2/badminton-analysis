@@ -344,7 +344,10 @@ def load_rallies_index(path: Optional[Path]) -> Dict[Tuple[str, int, int], Dict[
             continue
         m_id = str(r.get("match_id") or default_match_id)
         s_id = int(r.get("set_id", 1))
-        r_id = int(r.get("rally_id", 0))
+        # rally_segmenter.py writes rally_id as "rally_0001" (+ numeric rally_index)
+        raw_id = r.get("rally_index", r.get("rally_id", 0))
+        digits = "".join(ch for ch in str(raw_id) if ch.isdigit())
+        r_id = int(digits) if digits else 0
         if r_id > 0:
             index[(m_id, s_id, r_id)] = r
             if m_id:

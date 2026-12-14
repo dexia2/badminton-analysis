@@ -515,6 +515,9 @@ def _extract_rally_and_player_observations(
 
     unforced_errors = 0
     player_rally_strokes = 0
+    # strokes in rallies whose outcome (lose_reason / getpoint_player) is known: only these can
+    # inform the unforced-error rate (CV-extracted rallies often have no outcome labels)
+    outcome_known_strokes = 0
     player_total_strokes = 0
 
     rally_stroke_lengths: List[float] = []
@@ -529,6 +532,12 @@ def _extract_rally_and_player_observations(
 
         observed_rallies += 1
         rally_stroke_lengths.append(float(len(r_recs)))
+        outcome_known = any(r.get("lose_reason") is not None or r.get("getpoint_player") is not None
+                            for r in r_recs)
+        if outcome_known:
+            outcome_known_strokes += sum(
+                1 for r in player_recs
+                if str(r.get("stroke_type") or "unknown") not in SERVICE_STROKE_TYPES | {"unknown"})
 
         # Compute rally duration from time_sec + last shot flight_duration_ms
         t_vals = [float(r["time_sec"]) for r in r_recs if r.get("time_sec") is not None]
@@ -635,6 +644,7 @@ def _extract_rally_and_player_observations(
         "phase_counts": dict(phase_counts),
         "straight_cross_counts": dict(straight_cross_counts),
         "unforced_errors": unforced_errors,
+        "outcome_known_strokes": outcome_known_strokes,
         "hold_events": hold_events,
         "hold_trials": hold_trials,
         "smash_speeds_kmh": smash_speeds_kmh,
@@ -712,7 +722,7 @@ def fit_era_posterior(
     ue_post, _, ue_ess = beta_binomial_update(
         prior_rate=ue_prior,
         successes=obs["unforced_errors"],
-        trials=max(obs["observed_rally_strokes"], 0),
+        trials=max(obs.get("outcome_known_strokes", obs["observed_rally_strokes"]), 0),
         prior_strength=max(10.0, alpha0),
     )
     phase_post["unforced_error_rate_posterior"] = ue_post
