@@ -94,7 +94,7 @@ Files (all in `work/avatar_lhmpp/web/`, never committed):
 | `motions/<clip>.json` | per frame: root + 21 body joints axis-angle, pelvis position, GVHMR 24-joint stick figure |
 | `manifest.json` | players, betas variants, clips |
 
-Betas variants: `pred` (LHM++'s own), `gvhmr` (median over the player's GVHMR clips), `mixNN`,
+Betas variants (default `slim10`: LHM++'s own betas looked too thick, beta1 − 1 keeps the height and slims the torso ~3 cm): `pred` (LHM++'s own), `gvhmr` (median over the player's GVHMR clips), `mixNN`,
 `name=b0;b1;...`, and `smplx_body` — the bare SMPL-X surface with GVHMR betas drawn as grey splats
 (reference for the thickness check, and a viewer test that needs no Colab output).
 

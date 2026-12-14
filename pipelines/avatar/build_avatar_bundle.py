@@ -49,6 +49,8 @@ SMPLX_JOINTS = [
     *[f"right_{f}{i}" for f in ("index", "middle", "pinky", "ring", "thumb") for i in (1, 2, 3)],
 ]
 SMPLX_CANDIDATES = [Path.home() / "Downloads/動画3D_staging/weights/smplx/SMPLX_NEUTRAL.npz"]
+# slim10 (beta1 - 1) is the default: LHM++'s own betas read as too thick (user review 2026-12-15)
+DEFAULT_ORDER = ["slim10", "pred"]
 PLAYER_PREFIX = {"lin_dan": "LD_", "wang_shixian": "WSX"}
 DISPLAY = {"lin_dan": "林丹 (Lin Dan)", "wang_shixian": "王適嫻 (Wang Shixian)"}
 
@@ -262,7 +264,7 @@ def write_manifest(web: Path = WEB) -> Path:
         variants = sorted(v.name for v in pdir.iterdir() if (v / "skeleton.json").exists())
         if variants:
             players[pdir.name] = {"display_name": DISPLAY[pdir.name], "variants": variants,
-                                  "default_variant": "pred" if "pred" in variants else variants[0]}
+                                  "default_variant": next((v for v in DEFAULT_ORDER if v in variants), variants[0])}
     clips = []
     for m in sorted((web / "motions").glob("*.json")):
         j = json.loads(m.read_text())
