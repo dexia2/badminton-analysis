@@ -227,6 +227,7 @@ def load_gvhmr_sequence(path: Path) -> Dict[str, Any]:
             names = set(zf.namelist())
             joint_key = None
             for cand in (
+                "joints_world.npy",  # Dachengquan gvhmr_to_joints.py common format (y-up)
                 "joints_3d.npy",
                 "joints.npy",
                 "smpl_joints_3d.npy",
@@ -749,7 +750,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 continue
             seq = load_gvhmr_sequence(src)
             fps = float(args.fps or seq["fps"] or 30.0)
-            imp_offset = float((entry.get("gvhmr_ready") or {}).get("impact_offset_sec", 1.5))
+            # top-level impact_offset_sec is rewritten by form_clips_main_view.py when a clip is trimmed
+            imp_offset = float(
+                entry.get("impact_offset_sec")
+                or (entry.get("gvhmr_ready") or {}).get("impact_offset_sec", 1.5)
+            )
             imp_frame = (
                 seq["impact_frame"]
                 if seq["impact_frame"] is not None
