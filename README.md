@@ -146,7 +146,23 @@ python3 pipelines/cv/scripts/build_colab_bundle.py --video work/raw_videos/LD_20
   --player lin_dan --era lin_dan_2012 --out-dir work/colab_bundle/LD_2012_OG_F
 ```
 
-`work/colab_bundle/<match_id>/` を Google Drive の `MyDrive/badminton-analysis/colab_bundle/<match_id>/` にアップロードし、ノートブックで `PILOT_MODE = "colab_bundle"`・`PILOT_MATCH_ID` を設定して上から実行すると、TrackNetV3（＋任意で GVHMR）の結果が `MyDrive/badminton-analysis/colab_outputs/<match_id>/` に保存されます。Stage 4（2D→3D 復元）以降は現状テンプレート実装のため、このモードではスキップされます。
+**Colab CLI（推奨・ノートブック不要）**: `~/.local/bin/colab`（認証済み）で Mac から直接 GPU を使う。TrackNetV3 と YOLOv8-Pose を一括実行し、結果を Mac に逐次回収する（`pipelines/cv/colab/tracknet_players_colab.py`）。
+
+```bash
+colab new -s badminton-tn --gpu L4
+# work/{colab_bundle,calib}+scripts を COPYFILE_DISABLE=1 tar → split -b 60m → upload → リモートで結合・sha1 照合・展開
+colab exec -s badminton-tn -f pipelines/cv/colab/tracknet_players_colab.py \
+  --env WORK=/content/ba --env MATCHES=LD_2012_OG_F,WSX-2014-AE-F --env TN_PAR=3 --timeout 0
+# 実行中は colab ls / colab download で out/<match>/{tracknet,players}/ を数分おきに Mac へ回収
+# 長いクリップは TN_PAR=3 だと GPU メモリ不足で落ちる → 最後に TN_PAR=1 で再実行して欠けを埋める
+colab stop -s badminton-tn
+```
+
+- `colab exec` は同じカーネル上で直列実行される（2 本目の exec は待たされる）。並列化はスクリプト内で行う。
+- クライアント接続が切れた VM は回収され `/content` が消える。成果物は必ず逐次回収する。
+- 実績（2026-12-14）: 174 クリップの TrackNetV3 + YOLOv8-Pose で約 2 時間・約 8 compute units（L4 2.7 CU/h）。
+
+ノートブックで回す場合は、、ノートブックで `PILOT_MODE = "colab_bundle"`・`PILOT_MATCH_ID` を設定して上から実行すると、TrackNetV3（＋任意で GVHMR）の結果が `MyDrive/badminton-analysis/colab_outputs/<match_id>/` に保存されます。Stage 4（2D→3D 復元）以降は現状テンプレート実装のため、このモードではスキップされます。
 
 #### Stage 4: 実データ 2D→3D 復元（ローカル Mac / GPU 不要）
 

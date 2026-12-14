@@ -682,6 +682,7 @@ def process_rally(job: dict[str, Any]) -> dict[str, Any]:
             exp = max(1, s["next_frame"] - s["hit_frame"] - 1) if s["next_frame"] else max(1, len(s["seg_frames"]))
             if fit["n_obs"] / exp < 0.6:
                 flags.append("shuttle_occluded")
+        flags = list(dict.fromkeys(flags))  # schema: qa_flags.flags must be unique
         hitter_id = near_id if s["side"] == "near" else far_id
         opp_id = far_id if s["side"] == "near" else near_id
         f_hit = s["hit_frame"]
