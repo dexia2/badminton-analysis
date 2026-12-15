@@ -98,6 +98,11 @@ REFINE = {
     "hard_speed_kmh": 140.0,      # incoming shot at least this fast ...
     "hard_angle_deg": 12.0,       # ... and this flat or steeper (or a smash) -> "hard" incoming
     "fast_drop_kmh": 200.0,       # Stage 4 "drop" this fast and not rising -> really a smash
+    "lob_apex_m": 3.5,            # a short-return candidate that climbs this high ...
+    "lob_flight_ms": 1300.0,      # ... and stays up this long (rising) -> really a lob / lift
+    "lob_angle_deg": 15.0,
+    "serve_still_m": 0.4,         # first shot of a rally, hitter moved less than this in the 0.6 s before ...
+    "serve_contact_m": 1.4,       # ... contact at or below this height, rising -> a serve Stage 4 missed
 }
 SERVES = ("short_service", "long_service")
 
@@ -119,13 +124,46 @@ def incoming_info(prev: dict | None) -> dict:
     return {"stroke_type": st, "speed_kmh": _num(sp, 1), "angle_deg": _num(ang, 1), "is_hard": bool(hard)}
 
 
-def refine_group(rec: dict, incoming: dict) -> tuple[str, str]:
-    """Return (stroke_group, reason). Splits short returns into cut_drop / net / block."""
+def pre_contact_motion(track: dict | None, side: str | None, impact_frame: int | None, fps: float,
+                       a: float = -0.6, b: float = -0.04):
+    """How far (m) the hitter moved on court just before contact (robust to tracking jumps), or None.
+
+    ``track`` maps absolute frame -> Stage 4 player frame ({"near": {"court_xy": [x, y]}, "far": ...}).
+    """
+    if not track or side not in ("near", "far") or impact_frame is None:
+        return None
+    pts = []
+    for f in range(int(impact_frame) + round(a * fps), int(impact_frame) + round(b * fps) + 1):
+        xy = ((track.get(f) or {}).get(side) or {}).get("court_xy")
+        if xy:
+            pts.append((float(xy[0]), float(xy[1])))
+    if len(pts) < 4:
+        return None
+    med = lambda v: sorted(v)[len(v) // 2]  # noqa: E731
+    mx, my = med([p[0] for p in pts]), med([p[1] for p in pts])
+    good = [p for p in pts if math.hypot(p[0] - mx, p[1] - my) < 1.2]
+    if len(good) < 4:
+        return None
+    k = max(2, len(good) // 3)
+    a0 = (med([p[0] for p in good[:k]]), med([p[1] for p in good[:k]]))
+    a1 = (med([p[0] for p in good[-k:]]), med([p[1] for p in good[-k:]]))
+    return round(math.hypot(a1[0] - a0[0], a1[1] - a0[1]), 3)
+
+
+def refine_group(rec: dict, incoming: dict, motion_m: float | None = None) -> tuple[str, str]:
+    """Return (stroke_group, reason). Splits short returns into cut_drop / net / block, and pulls out
+    lobs and serves Stage 4 missed. ``motion_m``: hitter's movement just before contact (first shots)."""
     st = rec.get("stroke_type") or "unknown"
     base = stroke_group(st)
     if st in SERVES:
         return base, "stage4"
     ph = rec.get("shuttle_physics_3d") or {}
+    ang0 = ph.get("launch_angle_deg")
+    hit0 = ph.get("hit_pos_3d")
+    if (int(rec.get("ball_round") or 0) == 1 and incoming.get("stroke_type") is None and motion_m is not None
+            and motion_m <= REFINE["serve_still_m"] and hit0 and float(hit0[2]) <= REFINE["serve_contact_m"]
+            and ang0 is not None and float(ang0) > 0):
+        return "serve", "missed_serve"
     hit, land = ph.get("hit_pos_3d"), ph.get("landing_pos_3d")
     com = (rec.get("player_kinematics_3d") or {}).get("com_pos_3d")
     if not com or not hit or not land:
@@ -138,6 +176,11 @@ def refine_group(rec: dict, incoming: dict) -> tuple[str, str]:
                                                   and sp < REFINE["soft_speed_kmh"])
     if not cand:
         return base, "stage4"
+    apex, flight = ph.get("apex_height_m"), ph.get("flight_duration_ms")
+    if (apex is not None and flight is not None and ang is not None and float(apex) >= REFINE["lob_apex_m"]
+            and float(flight) >= REFINE["lob_flight_ms"] and float(ang) >= REFINE["lob_angle_deg"]):
+        return ("lob", "high_lift") if hz < REFINE["overhead_m"] or pd < REFINE["player_near_net_m"] \
+            else ("clear", "high_lift")
     if st == "drop" and sp is not None and sp >= REFINE["fast_drop_kmh"] and ang is not None and float(ang) <= 0:
         return "smash", "fast_drop"
     if pd < REFINE["player_at_net_m"]:
@@ -163,6 +206,8 @@ REFINE_REASONS = {
     "contact_near_net": "打点が低くネット近く（{contact_near_net_m} m 未満）",
     "overhead_mid_rear": "中盤〜後方の高い打点（{overhead_m} m 以上）からの短い球",
     "soft_short_return": "強打ではない球への短い返球",
+    "high_lift": "高く（頂点 {lob_apex_m} m 以上）長く（{lob_flight_ms:.0f} ms 以上）上がる球 → ロブ／クリア",
+    "missed_serve": "ラリー最初の球で、打つ前 0.6 秒ほぼ静止（{serve_still_m} m 未満）・低い打点（{serve_contact_m} m 以下）・上向き → サーブ",
 }
 
 
@@ -208,6 +253,23 @@ def load_shots(path: Path) -> list[dict]:
             if line:
                 recs.append(json.loads(line))
     return recs
+
+
+_TRACKS: dict = {}
+
+
+def load_track(work: Path, match_id: str, rally_id: int) -> dict | None:
+    """Stage 4 player tracks for one rally as {absolute frame: frame record} (cached)."""
+    key = (str(work), match_id, rally_id)
+    if key not in _TRACKS:
+        p = work / "stage4" / match_id / "players" / f"rally_{rally_id:04d}.json"
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+            base = int(d.get("source_start_frame") or 0)
+            _TRACKS[key] = {base + int(f["clip_frame_idx"]): f for f in d.get("frames", [])}
+        except (OSError, ValueError, KeyError, TypeError):
+            _TRACKS[key] = None
+    return _TRACKS[key]
 
 
 def load_avatar_links(work: Path, match_id: str) -> dict:
@@ -310,7 +372,11 @@ def build_match(work: Path, root: Path, match_id: str, args, focus: set[str]) ->
             st = s.get("stroke_type") or "unknown"
             prev_adj = prev_s if prev_s and int(prev_s.get("ball_round") or 0) == br - 1 else None
             incoming = incoming_info(prev_adj)
-            g, reason = refine_group(s, incoming) if args.refine else (stroke_group(st), "stage4")
+            motion = None
+            if args.refine and br == 1 and st not in SERVES:
+                motion = pre_contact_motion(load_track(work, match_id, rid), s.get("player_side"),
+                                            s.get("frame_num"), fps)
+            g, reason = refine_group(s, incoming, motion) if args.refine else (stroke_group(st), "stage4")
             refined[(rid, br)] = g
             com = (s.get("player_kinematics_3d") or {}).get("com_pos_3d")
             hitp = (s.get("shuttle_physics_3d") or {}).get("hit_pos_3d")
@@ -346,6 +412,7 @@ def build_match(work: Path, root: Path, match_id: str, args, focus: set[str]) ->
                             "hit_net_dist_m": _num(abs(hitp[1]), 2) if hitp else None,
                             "landing_net_dist_m": _num(abs(landp[1]), 2) if landp else None},
                 "incoming": incoming,
+                "pre_contact_motion_m": motion,
                 "context": {
                     "shot_index": i + 1,
                     "rally_shots": n,
@@ -707,6 +774,9 @@ def self_test() -> int:
             checks["refuse outside work/"] = False
         except SystemExit:
             checks["refuse outside work/"] = True
+    def _between(v, lo, hi):
+        return v is not None and lo <= v <= hi
+
     def mk(st, com_y, hit_y, hit_z, land_y, speed_kmh, ang):
         return {"stroke_type": st, "player_kinematics_3d": {"com_pos_3d": [0, com_y, 0.9]},
                 "shuttle_physics_3d": {"hit_pos_3d": [0, hit_y, hit_z], "landing_pos_3d": [0, land_y, 0],
@@ -730,6 +800,23 @@ def self_test() -> int:
         "fast drive untouched": (refine_group(mk("drive", -4.0, -4.0, 1.5, 2.5, 150, 5), smash_in)[0], "drive"),
         "lob untouched": (refine_group(mk("lob", -1.5, -1.0, 1.0, 6.0, 90, 35), smash_in)[0], "lob"),
         "serve is not a hard incoming shot": (serve_in["is_hard"], False),
+        "high long net lift -> lob": (refine_group({**mk("drop", -2.0, -1.5, 2.4, 1.2, 40, 62),
+            "shuttle_physics_3d": {**mk("drop", -2.0, -1.5, 2.4, 1.2, 40, 62)["shuttle_physics_3d"],
+                                   "apex_height_m": 5.0, "flight_duration_ms": 1850}}, lob_in)[0], "lob"),
+        "low hairpin (apex 2 m) stays net": (refine_group({**mk("net_shot", -1.8, -0.8, 1.3, 1.0, 20, 45),
+            "shuttle_physics_3d": {**mk("net_shot", -1.8, -0.8, 1.3, 1.0, 20, 45)["shuttle_physics_3d"],
+                                   "apex_height_m": 2.0, "flight_duration_ms": 800}}, lob_in)[0], "net"),
+        "still first shot, low & rising -> serve": (refine_group({**mk("net_shot", -3.0, -2.8, 1.0, 2.2, 30, 20),
+            "ball_round": 1}, incoming_info(None), 0.15)[0], "serve"),
+        "moving first shot -> not a serve": (refine_group({**mk("net_shot", -3.0, -2.8, 1.0, 2.2, 30, 20),
+            "ball_round": 1}, incoming_info(None), 0.8)[0], "net"),
+        "still first shot hit downward -> not a serve": (refine_group({**mk("drop", -2.9, -2.0, 2.0, 0.5, 20, -25),
+            "ball_round": 1}, incoming_info(None), 0.1)[0] != "serve", True),
+        "pre-contact motion: still vs moving vs tracking jump": (
+            _between(pre_contact_motion({f: {"near": {"court_xy": [0.0, -3.0 + (0.002 * f)]}} for f in range(85, 100)}, "near", 100, 25.0), 0, 0.1)
+            and _between(pre_contact_motion({f: {"near": {"court_xy": [0.0, -3.0 + 0.06 * (f - 85)]}} for f in range(85, 100)}, "near", 100, 25.0), 0.4, 9)
+            and _between(pre_contact_motion({f: {"near": {"court_xy": [0.0 if f != 90 else 5.0, -3.0]}} for f in range(85, 100)}, "near", 100, 25.0), 0, 0.1)
+            and pre_contact_motion({}, "near", 100, 25.0) is None, True),
     }
     for name, (got, want) in cases.items():
         checks[f"refine: {name}"] = got == want
