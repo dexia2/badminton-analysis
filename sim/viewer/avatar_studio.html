@@ -10,7 +10,8 @@
     export_avatar_motion.py) and is NOT in the repo. Serve the repo root locally:
         python3 -m http.server 8000
         open http://localhost:8000/sim/viewer/avatar_studio.html
-    Query: ?manifest=<url>  ?mode=lbs|dq  ?selftest=1
+    Query: ?a=<player>&av=<betas>&ac=<clip>  (b / bv / bc for the second slot)
+           ?manifest=<url>  ?mode=lbs|dq  ?selftest=1
   -->
   <script type="importmap">
   {
@@ -326,9 +327,16 @@ async function init() {
   manifest = await fetchJSON(MANIFEST);
   const players = Object.entries(manifest.players).map(([k, v]) => [k, v.display_name || k]);
   if (!players.length) throw new Error('manifest に選手がありません');
-  fillSelect($('a-player'), players, players[0][0]);
-  fillSelect($('b-player'), players, '', '（なし）');
-  refreshSlotSelects('a'); refreshSlotSelects('b');
+  // ?a=<player>&av=<betas>&ac=<clip_id part>  (same for b / bv / bc)
+  fillSelect($('a-player'), players, params.get('a') || players[0][0]);
+  fillSelect($('b-player'), players, params.get('b') || '', '（なし）');
+  for (const id of ['a', 'b']) {
+    refreshSlotSelects(id);
+    const v = params.get(`${id}v`), c = params.get(`${id}c`);
+    if (v && [...$(`${id}-variant`).options].some((o) => o.value === v)) $(`${id}-variant`).value = v;
+    const opt = c && [...$(`${id}-clip`).options].find((o) => o.value.includes(c));
+    if (opt) $(`${id}-clip`).value = opt.value;
+  }
   for (const id of ['a', 'b']) {
     $(`${id}-player`).onchange = () => { refreshSlotSelects(id); applySlot(id); };
     $(`${id}-variant`).onchange = () => applySlot(id);
@@ -355,6 +363,7 @@ async function init() {
     }
   });
   await applySlot('a');
+  if ($('b-player').value) await applySlot('b');
   if (params.get('selftest')) await selftest();
 }
 
