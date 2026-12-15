@@ -75,7 +75,9 @@ shape can be swapped after the fact without touching the predicted offsets (clot
 
 # Mac: PLY + skin + skeleton for one or more body shapes (no GPU), then motions + manifest
 python pipelines/avatar/build_avatar_bundle.py --player lin_dan \
-    --core work/avatar_lhmpp/core/lin_dan/core.npz --betas pred,slim10,slim20,gvhmr,smplx_body
+    --core work/avatar_lhmpp/core/lin_dan/core.npz --betas pred,slim10,slim20,slim10@real,gvhmr,smplx_body
+# slim10@real -> slim10_h178: beta0 fitted to the real height (Wang Shixian 1.68 m); --min-opacity 0.03 drops
+# ~15% of the splats (0.6% of the opacity)
 python pipelines/avatar/export_avatar_motion.py --self-test
 python pipelines/avatar/export_avatar_motion.py --player lin_dan     # all GVHMR clips of the player
 
@@ -108,3 +110,16 @@ Notes:
 - Spark 2.4: linear blend skinning needs `SplatMesh({extSplats: true, covSplats: true})` and
   `SparkRenderer({covSplats: true, accumExtSplats: true})` (otherwise "Generator must be provided").
   Bones are passed as full matrices with identity rest matrices; weights are 8-bit (rows sum to 255).
+
+Extra appearance source (sharper video of another match, no Stage-4 tracking):
+
+```bash
+python pipelines/avatar/select_avatar_frames_video.py --video work/raw_videos/WSX-2015-JO-SF.mp4 \
+    --match WSX-2015-JO-SF --kit orange --out-dir work/avatar_lhmpp/wang_shixian_2015   # --probe 40 to read kit Lab
+# Colab: mask_inputs.py --stage matte despills court green on the person by default (--raw-out-dir also
+# writes the despilled frame with its background kept)
+```
+
+Viewer: fractional frames (slerp between the 25 fps frames) for smooth slow motion; A / B are turned so
+their impact facing is +Z ("インパクト時の向きを揃える") and placed along the camera's right vector;
+each avatar is grounded with its own legs.

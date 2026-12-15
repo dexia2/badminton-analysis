@@ -75,6 +75,7 @@
       <div class="chk"><input type="checkbox" id="show-skel"><span>GVHMR 骨格（棒人形）</span></div>
       <div class="chk"><input type="checkbox" id="show-grid" checked><span>床グリッド</span></div>
       <div class="chk"><input type="checkbox" id="follow" checked><span>カメラを骨盤に追従</span></div>
+      <div class="chk"><input type="checkbox" id="align" checked><span>インパクト時の向きを揃える</span></div>
       <label>カメラ</label>
       <div class="row" id="cams">
         <button data-cam="front">正面</button><button data-cam="side">横</button>
@@ -152,7 +153,7 @@ window.addEventListener('resize', resize);
 resize();
 
 // ---------------------------------------------------------------- SMPL-X FK
-const _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _one = new THREE.Vector3(1, 1, 1);
+const _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _one = new THREE.Vector3(1, 1, 1);
 const _L = new THREE.Matrix4(), _T = new THREE.Matrix4();
 function aaToQuat(x, y, z, q) {
   const th = Math.hypot(x, y, z);
@@ -160,13 +161,30 @@ function aaToQuat(x, y, z, q) {
   const s = Math.sin(th / 2) / th;
   return q.set(x * s, y * s, z * s, Math.cos(th / 2));
 }
-/** bones[j] = T(rootPos - J0) * G_j * T(-J_j): maps zero-pose points to posed world points. */
+const _quats = Array.from({ length: 22 }, () => new THREE.Quaternion());
+const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion();
+/** Joint rotations of frame fx (fractional: slerp between the two neighbouring 25 fps frames). */
+function frameQuats(m, fx, out = _quats) {
+  const f0 = Math.floor(fx), f1 = Math.min(f0 + 1, m.n_frames - 1), a = fx - f0;
+  for (let j = 0; j < 22; j++) {
+    const A = j === 0 ? m.root_aa[f0] : m.body_aa[f0], B = j === 0 ? m.root_aa[f1] : m.body_aa[f1], o = j === 0 ? 0 : 3 * (j - 1);
+    aaToQuat(A[o], A[o + 1], A[o + 2], _qa);
+    if (a > 0) { aaToQuat(B[o], B[o + 1], B[o + 2], _qb); _qa.slerp(_qb, a); }
+    out[j].copy(_qa);
+  }
+  return out;
+}
+const lerp3 = (A, B, a) => [A[0] + (B[0] - A[0]) * a, A[1] + (B[1] - A[1]) * a, A[2] + (B[2] - A[2]) * a];
 function computeBones(skel, rootAA, bodyAA, rootPos, G, bones) {
+  aaToQuat(rootAA[0], rootAA[1], rootAA[2], _quats[0]);
+  for (let j = 1; j <= 21; j++) aaToQuat(bodyAA[3 * (j - 1)], bodyAA[3 * (j - 1) + 1], bodyAA[3 * (j - 1) + 2], _quats[j]);
+  computeBonesQ(skel, _quats, rootPos, G, bones);
+}
+/** bones[j] = T(rootPos - J0) * G_j * T(-J_j): maps zero-pose points to posed world points. */
+function computeBonesQ(skel, quats, rootPos, G, bones) {
   const J = skel.rest_joints, par = skel.parents, n = J.length;
   for (let j = 0; j < n; j++) {
-    if (j === 0) aaToQuat(rootAA[0], rootAA[1], rootAA[2], _q);
-    else if (j <= 21) aaToQuat(bodyAA[3 * (j - 1)], bodyAA[3 * (j - 1) + 1], bodyAA[3 * (j - 1) + 2], _q);
-    else _q.set(0, 0, 0, 1);
+    if (j <= 21) _q.copy(quats[j]); else _q.set(0, 0, 0, 1);
     const p = par[j];
     if (p < 0) _p.set(J[j][0], J[j][1], J[j][2]);
     else _p.set(J[j][0] - J[p][0], J[j][1] - J[p][1], J[j][2] - J[p][2]);
@@ -189,10 +207,14 @@ async function fetchJSON(url) {
   }
   return cache.get(url);
 }
+const bufCache = new Map();
 async function fetchBuf(url) {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`${r.status} ${url}`);
-  return r.arrayBuffer();
+  if (!bufCache.has(url)) {
+    const p = fetch(url).then((r) => { if (!r.ok) throw new Error(`${r.status} ${url}`); return r.arrayBuffer(); });
+    p.catch(() => bufCache.delete(url));
+    bufCache.set(url, p);
+  }
+  return bufCache.get(url);
 }
 const base = new URL(MANIFEST, location.href);
 const rel = (p) => new URL(p, base).href;
@@ -267,32 +289,33 @@ class Slot {
     this.ground = Float32Array.from(low, (y) => -floor + Math.max(0, floor - y));
     this.lastPose = null;
   }
-  frameAt(tRel) {
+  frameAt(tRel) {  // fractional frame: slow motion is interpolated, not stepped
     const m = this.motion;
-    return Math.max(0, Math.min(m.n_frames - 1, Math.round(m.impact_frame + tRel * m.fps)));
+    return Math.max(0, Math.min(m.n_frames - 1, m.impact_frame + tRel * m.fps));
   }
-  pose(f) {
+  pose(fx) {
+    const f = Math.floor(fx), f1 = Math.min(f + 1, (this.motion?.n_frames || 1) - 1), a = fx - f;
     const m = this.motion;
     if (!m) { this.lines.visible = false; if (this.mesh) this.mesh.visible = false; return; }
     if (this.mesh && this.skel) {
       if (!this.ground) this.computeGround();
-      const key = `${this.avatarKey}|${m.clip_id}|${f}`;
+      const key = `${this.avatarKey}|${m.clip_id}|${fx.toFixed(3)}`;
       if (key !== this.lastPose) {  // updateBones() makes Spark regenerate and re-sort every splat
-        const p = m.pelvis[f];
-        computeBones(this.skel, m.root_aa[f], m.body_aa[f], [p[0], p[1] + this.ground[f], p[2]], this.G, this.bones);
+        const p = lerp3(m.pelvis[f], m.pelvis[f1], a), g = this.ground[f] + (this.ground[f1] - this.ground[f]) * a;
+        computeBonesQ(this.skel, frameQuats(m, fx), [p[0], p[1] + g, p[2]], this.G, this.bones);
         for (let j = 0; j < this.bones.length; j++) {
           if (MODE === SplatSkinningMode.LINEAR_BLEND) this.skinning.setBoneMatrix(j, this.bones[j]);
-          else { this.bones[j].decompose(_p, _q, new THREE.Vector3()); this.skinning.setBoneQuatPos(j, _q, _p); }
+          else { this.bones[j].decompose(_p, _q, _s); this.skinning.setBoneQuatPos(j, _q, _p); }
         }
         this.skinning.updateBones();
         this.lastPose = key;
       }
       this.mesh.visible = $('show-avatar').checked;
     }
-    const pos = this.lines.geometry.attributes.position.array, J = m.joints24[f], par = m.joints24_parents;
+    const pos = this.lines.geometry.attributes.position.array, J0 = m.joints24[f], J1 = m.joints24[f1], par = m.joints24_parents;
     let k = 0;
     for (let j = 1; j < par.length; j++) {
-      for (const i of [j, par[j]]) { pos[k++] = J[i][0]; pos[k++] = J[i][1]; pos[k++] = J[i][2]; }
+      for (const i of [j, par[j]]) for (let c = 0; c < 3; c++) pos[k++] = J0[i][c] + (J1[i][c] - J0[i][c]) * a;
     }
     this.lines.geometry.attributes.position.needsUpdate = true;
     this.lines.visible = $('show-skel').checked;
@@ -313,14 +336,20 @@ function fillSelect(sel, items, value, empty) {
 }
 const VARIANT_LABEL = { pred: 'LHM++ 推定', slim10: '細め（β1 −1）', slim20: 'さらに細め（β1 −2）',
   gvhmr: 'GVHMR 推定（小柄）', mix50: '中間（50%）', smplx_body: 'SMPL-X 素体（服なし・参考）' };
-const VARIANT_ORDER = ['pred', 'slim10', 'slim20', 'gvhmr', 'mix50', 'smplx_body'];
+const VARIANT_ORDER = ['slim10_h', 'pred', 'slim10', 'slim20', 'gvhmr', 'mix50', 'smplx_body'];
+function variantLabel(v) {
+  const h = v.match(/^(.*)_h(\d+)$/);  // e.g. slim10_h168: beta0 fitted to the real height
+  if (h) return `${VARIANT_LABEL[h[1]] || h[1]}・身長 ${(h[2] / 100).toFixed(2)} m`;
+  return VARIANT_LABEL[v] || v;
+}
+const orderOf = (v) => { const i = VARIANT_ORDER.findIndex((p) => v === p || (p.endsWith('_h') && v.startsWith(p))); return i < 0 ? 99 : i; };
 function refreshSlotSelects(id, keepClip) {
   const p = $(`${id}-player`).value;
   const pl = manifest.players[p];
-  const vs = pl ? [...pl.variants].sort((a, b) => (VARIANT_ORDER.indexOf(a) + 99 * (VARIANT_ORDER.indexOf(a) < 0)) - (VARIANT_ORDER.indexOf(b) + 99 * (VARIANT_ORDER.indexOf(b) < 0))) : [];
-  fillSelect($(`${id}-variant`), vs.map((v) => [v, VARIANT_LABEL[v] || v]), pl?.default_variant);
+  const vs = pl ? [...pl.variants].sort((a, b) => orderOf(a) - orderOf(b)) : [];
+  fillSelect($(`${id}-variant`), vs.map((v) => [v, variantLabel(v)]), pl?.default_variant);
   const clips = manifest.clips.filter((c) => c.player_id === p);
-  fillSelect($(`${id}-clip`), clips.map((c) => [c.file, `${c.category_ja || c.category || ''}  ${c.clip_id.replace(/^.*_s1_/, '')}`]), keepClip);
+  fillSelect($(`${id}-clip`), clips.map((c) => [c.file, `${c.category_ja || c.category || ''}  ${c.clip_id.replace(/^.*_(s\d+_)/, '$1')}`]), keepClip);
 }
 async function applySlot(id) {
   const s = slots[id];
@@ -343,6 +372,11 @@ function layout() {
     + (slots.a.skel ? `\n体型: ${slots.a.skel.betas_variant}  splats: ${slots.a.skel.n_splats.toLocaleString()}` : '');
   setCam(state.cam);
 }
+/** yaw that turns the clip's impact facing to +Z (A / B then face the same way) */
+function alignYaw(m) {
+  const f = facing(m);
+  return $('align').checked ? Math.atan2(-f.x, f.z) : 0;
+}
 function facing(m) {
   const J = m.joints24[m.impact_frame];
   const x = new THREE.Vector3(J[1][0] - J[2][0], 0, J[1][2] - J[2][2]);
@@ -353,8 +387,9 @@ function setCam(name) {
   document.querySelectorAll('#cams button').forEach((b) => b.classList.toggle('active', b.dataset.cam === name));
   const m = slots.a.motion || slots.b.motion;
   if (!m) return;
+  for (const s of [slots.a, slots.b]) s.group.rotation.y = s.motion ? alignYaw(s.motion) : 0;
   const up = new THREE.Vector3(0, 1, 0);
-  const f = facing(m), side = new THREE.Vector3().crossVectors(up, f);
+  const f = $('align').checked ? new THREE.Vector3(0, 0, 1) : facing(m), side = new THREE.Vector3().crossVectors(up, f);
   const two = !!(slots.a.motion && slots.b.motion), d = two ? 4.6 : 3.4;
   const dir = { front: f.clone(), back: f.clone().negate(), side: side.clone(), top: f.clone(),
     threeq: f.clone().multiplyScalar(0.8).add(side.clone().multiplyScalar(0.6)) }[name].normalize();
@@ -393,6 +428,7 @@ async function init() {
     state.speed = +b.dataset.s;
     document.querySelectorAll('#speeds button').forEach((x) => x.classList.toggle('active', x === b));
   });
+  $('align').onchange = () => setCam(state.cam);
   $('show-grid').onchange = () => { grid.visible = floor.visible = $('show-grid').checked; };
   $('play').onclick = () => { state.playing = !state.playing; $('play').textContent = state.playing ? '⏸' : '▶'; };
   $('impact').onclick = () => { state.t = 0; state.playing = false; $('play').textContent = '▶'; };
@@ -470,11 +506,18 @@ renderer.setAnimationLoop(() => {
     for (const s of [slots.a, slots.b]) if (s.motion) { const f = s.frameAt(state.t); s.pose(f); if (s === slots.a) fA = f; }
     else s.pose(0);
     if (!$('scrub').matches(':active')) $('scrub').value = Math.round(1000 * (state.t - state.tMin) / Math.max(1e-6, state.tMax - state.tMin));
-    $('tlabel').textContent = `${state.t >= 0 ? '+' : ''}${(state.t * 1000).toFixed(0)} ms  f${fA}`;
-    if ($('follow').checked && slots.a.motion && !slots.b.motion) {
-      const p = slots.a.motion.pelvis[fA];
-      const d = new THREE.Vector3(p[0], 1.0, p[2]).sub(controls.target);
-      controls.target.add(d); camera.position.add(d);
+    $('tlabel').textContent = `${state.t >= 0 ? '+' : ''}${(state.t * 1000).toFixed(0)} ms  f${fA.toFixed(1)}`;
+    if ($('follow').checked) {
+      const c = new THREE.Vector3();
+      let n = 0;
+      for (const s of [slots.a, slots.b]) if (s.motion) {
+        const p = s.motion.pelvis[Math.round(s.frameAt(state.t))];
+        c.add(s.group.localToWorld(new THREE.Vector3(p[0], 0, p[2]))); n++;
+      }
+      if (n) {
+        const d = c.divideScalar(n).setY(1.0).sub(controls.target);
+        controls.target.add(d); camera.position.add(d);
+      }
     }
   }
   $('hud').innerHTML = `<b>${fpsShown.toFixed(0)}</b> fps · ${MODE === SplatSkinningMode.LINEAR_BLEND ? 'LBS' : 'DQ'}`;

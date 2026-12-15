@@ -19,7 +19,8 @@ Writes (inside work/, never committed: broadcast-derived appearance + CC BY-NC w
 
 Betas variants: ``pred`` (LHM++), ``gvhmr`` (median of the player's GVHMR clips), ``mixNN``
 (NN % of the way from pred to gvhmr), ``slimNN`` (pred with beta1 lowered by NN/10: thinner
-torso, same height) or ``name=b0;b1;...``. ``smplx_body`` is not an avatar but
+torso, same height) or ``name=b0;b1;...``. Append ``@<metres>`` or ``@real`` to fit beta0 to a
+height (``slim10@real`` -> ``slim10_h168`` for Wang Shixian). Splats below ``--min-opacity`` are dropped. ``smplx_body`` is not an avatar but
 the bare SMPL-X surface with GVHMR betas (needs the local SMPL-X model, no core): a reference for
 how thick the avatar is and a viewer test that does not depend on Colab.
 
@@ -56,7 +57,8 @@ SMPLX_CANDIDATES = [Path(p) for p in (os.environ.get("SMPLX_NEUTRAL_NPZ"),) if p
     Path.home() / "Downloads/動画3D_staging/weights/smplx/SMPLX_NEUTRAL.npz"]
 SAFE_NAME = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 # slim10 (beta1 - 1) is the default: LHM++'s own betas read as too thick (user review 2026-12-15)
-DEFAULT_ORDER = ["slim10", "pred"]
+DEFAULT_ORDER = ["slim10_h", "slim10", "pred"]  # "slim10_h" = slim10 fitted to the real height
+REAL_HEIGHT_M = {"lin_dan": 1.78, "wang_shixian": 1.68}  # Wikipedia infoboxes (Dec 2026)
 PLAYER_PREFIX = {"lin_dan": "LD_", "wang_shixian": "WSX"}
 DISPLAY = {"lin_dan": "林丹 (Lin Dan)", "wang_shixian": "王適嫻 (Wang Shixian)"}
 
@@ -68,6 +70,26 @@ def gvhmr_betas(player: str) -> np.ndarray:
     if not metas:
         raise SystemExit(f"no motion_meta.json for {player} under {MOTIONS}")
     return np.median(np.array([m["gvhmr_betas"] for m in metas], np.float64), axis=0)
+
+
+def fit_height(betas: np.ndarray, core: dict, height_m: float) -> np.ndarray:
+    """Shift beta0 (mostly stature) until the bare body (no clothes/hair offsets) is height_m tall."""
+    base = core.get("x0_body", core["x0"]).astype(np.float64)
+    sd = core["shape_dirs"].astype(np.float64)
+
+    def h(b0: float) -> float:
+        b = betas.copy()
+        b[0] = b0
+        y = (base + np.einsum("nkd,d->nk", sd, b))[:, 1]
+        return float(np.percentile(y, 99.9) - np.percentile(y, 0.1))
+
+    lo, hi = -5.0, 5.0
+    for _ in range(40):
+        mid = 0.5 * (lo + hi)
+        lo, hi = (mid, hi) if h(mid) < height_m else (lo, mid)
+    out = betas.copy()
+    out[0] = 0.5 * (lo + hi)
+    return out
 
 
 def resolve_betas(spec: str, pred: np.ndarray, player: str) -> tuple[str, np.ndarray]:
@@ -205,12 +227,30 @@ def smplx_body_core(betas: np.ndarray) -> dict:
             "parents": parents, "betas_pred": betas}
 
 
-def build_variant(core: dict, player: str, spec: str, out_root: Path) -> dict:
+def prune(core: dict, min_opacity: float) -> tuple[dict, np.ndarray]:
+    """Drop nearly transparent splats (haze); returns the reduced core and the kept indices."""
+    keep = np.flatnonzero(core["opacity"].reshape(-1) >= min_opacity)
+    per_splat = {"x0", "x0_body", "shape_dirs", "rot", "scale", "opacity", "sh_dc", "w_idx", "w_val", "w_cover"}
+    return {k: (v[keep] if k in per_splat else v) for k, v in core.items()}, keep
+
+
+def build_variant(core: dict, player: str, spec: str, out_root: Path, min_opacity: float = 0.0) -> dict:
+    height = None
+    if "@" in spec:  # e.g. slim10@1.68 -> "slim10_h168": beta0 fitted to the given height
+        spec, hs = spec.split("@", 1)
+        height = float(hs) if hs != "real" else REAL_HEIGHT_M[player]
+    keep = np.arange(len(core["x0"]))
     if spec == "smplx_body":
         name, betas = spec, resolve_betas("gvhmr", core["betas_pred"].astype(np.float64), player)[1]
         core = smplx_body_core(betas)
+        keep = np.arange(len(core["x0"]))
     else:
         name, betas = resolve_betas(spec, core["betas_pred"].astype(np.float64), player)
+        if height:
+            betas = fit_height(betas, core, height)
+            name = f"{name}_h{round(height * 100)}"
+        if min_opacity > 0:
+            core, keep = prune(core, min_opacity)
     xr = core["x0"].astype(np.float64) + np.einsum("nkd,d->nk", core["shape_dirs"], betas)
     J = core["J_template"].astype(np.float64) + np.einsum("jkd,d->jk", core["J_dirs"], betas)
     parents = core["parents"].astype(np.int64)
@@ -242,17 +282,21 @@ def build_variant(core: dict, player: str, spec: str, out_root: Path) -> dict:
         "measure": {"avatar": torso_widths(xr, J, core["opacity"]),
                     **({"body_only": torso_widths(body, J)} if body is not None else {})},
     }
+    if min_opacity > 0 and spec != "smplx_body":
+        sk["pruned_min_opacity"] = min_opacity
+    np.save(d / "kept_index.npy", keep)  # original splat index of each written splat (check.json remap)
     (d / "skeleton.json").write_text(json.dumps(sk, ensure_ascii=False, indent=1))
-    return {"variant": name, "dir": d, "J": J, "betas": betas, "measure": sk["measure"]}
+    return {"variant": name, "dir": d, "J": J, "betas": betas, "measure": sk["measure"], "keep": keep}
 
 
-def write_check_json(variant_dir: Path, check_npz: Path, n: int = 400) -> None:
-    """Sampled LHM++-posed points for the viewer's ?selftest=1 (JS FK + file layout check)."""
+def write_check_json(variant_dir: Path, check_npz: Path, keep: np.ndarray, n: int = 400) -> None:
+    """Sampled LHM++-posed points for the viewer's ?selftest=1 (JS FK + file layout check).
+    ``idx`` refers to the written (possibly pruned) PLY; ``posed`` to LHM++'s original points."""
     c = np.load(check_npz)
-    idx = np.random.default_rng(0).choice(len(c["posed"]), n, replace=False)
+    idx = np.random.default_rng(0).choice(len(keep), n, replace=False)
     (variant_dir / "check.json").write_text(json.dumps({
         "pose": np.round(c["pose"].astype(np.float64), 6).tolist(), "trans": np.round(c["trans"].astype(np.float64), 6).tolist(),
-        "idx": idx.tolist(), "posed": np.round(c["posed"][idx].astype(np.float64), 6).tolist()}))
+        "idx": idx.tolist(), "posed": np.round(c["posed"][keep[idx]].astype(np.float64), 6).tolist()}))
 
 
 def verify(variant_dir: Path, check_npz: Path) -> dict:
@@ -262,7 +306,8 @@ def verify(variant_dir: Path, check_npz: Path) -> dict:
     idx, w = skin_decode(np.frombuffer((variant_dir / "skin.bin").read_bytes(), "<u2").reshape(-1, 4))
     c = np.load(check_npz)
     A = rel_transforms(aa_to_mat(c["pose"]), np.array(sk["rest_joints"]), np.array(sk["parents"]))
-    e = np.linalg.norm(lbs(x, idx, w, A, c["trans"]) - c["posed"].astype(np.float64), axis=1) * 1000
+    keep = np.load(variant_dir / "kept_index.npy")
+    e = np.linalg.norm(lbs(x, idx, w, A, c["trans"]) - c["posed"][keep].astype(np.float64), axis=1) * 1000
     return {"mean_mm": round(float(e.mean()), 2), "p99_mm": round(float(np.percentile(e, 99)), 2),
             "max_mm": round(float(e.max()), 2)}
 
@@ -286,7 +331,7 @@ def write_manifest(web: Path = WEB, motions_dir: Path | None = None) -> Path:
         variants = sorted(v.name for v in pdir.iterdir() if (v / "skeleton.json").exists())
         if variants and pdir.name in with_clips:
             players[pdir.name] = {"display_name": DISPLAY[pdir.name], "variants": variants,
-                                  "default_variant": next((v for v in DEFAULT_ORDER if v in variants), variants[0])}
+                                  "default_variant": next((v for p in DEFAULT_ORDER for v in variants if v.startswith(p)), variants[0])}
     path = web / "manifest.json"
     path.write_text(json.dumps({"format": "avatar-studio-v1", "players": players, "clips": clips},
                                ensure_ascii=False, indent=1))
@@ -300,6 +345,8 @@ def main() -> None:
     ap.add_argument("--betas", default="pred,gvhmr")
     ap.add_argument("--out-dir", type=Path, default=WEB)
     ap.add_argument("--no-verify", action="store_true")
+    ap.add_argument("--min-opacity", type=float, default=0.03,
+                    help="drop splats below this opacity (0.03 removes ~15%% of splats, ~0.6%% of the opacity)")
     args = ap.parse_args()
     out_root = args.out_dir.resolve()
     if WORK not in out_root.parents:
@@ -309,11 +356,11 @@ def main() -> None:
     core = dict(np.load(args.core)) if args.core else {"betas_pred": np.zeros(10)}
     check = args.core.parent / "check_pose.npz" if args.core else Path("/nonexistent")
     for spec in args.betas.split(","):
-        r = build_variant(core, args.player, spec.strip(), out_root)
+        r = build_variant(core, args.player, spec.strip(), out_root, args.min_opacity)
         line = f"{args.player}/{r['variant']}: betas[:4]={np.round(r['betas'][:4], 2).tolist()} {json.dumps(r['measure'])}"
         if r["variant"] == "pred" and check.exists() and not args.no_verify:
             line += f"\n    verify vs LHM++ posed check frame: {verify(r['dir'], check)}"
-            write_check_json(r["dir"], check)
+            write_check_json(r["dir"], check, r["keep"])
         print(line)
     print("manifest:", write_manifest(out_root))
 
