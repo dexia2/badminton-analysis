@@ -339,7 +339,11 @@ function fillSelect(sel, items, value, empty) {
 const VARIANT_LABEL = { pred: 'LHM++ 推定', slim10: '細め（β1 −1）', slim20: 'さらに細め（β1 −2）',
   gvhmr: 'GVHMR 推定（小柄）', mix50: '中間（50%）', smplx_body: 'SMPL-X 素体（服なし・参考）' };
 const VARIANT_ORDER = ['slim10_h', 'pred', 'slim10', 'slim20', 'gvhmr', 'mix50', 'smplx_body'];
+// variant prefix = appearance source (another match): m = background removed, d = green despilled, r = raw
+const SOURCE_LABEL = { jo15m: '2015・背景除去', jo15d: '2015・緑除去', jo15r: '2015・元画像' };
 function variantLabel(v) {
+  const src = v.match(/^([a-z]+\d+[a-z]?)_(.*)$/);
+  if (src && SOURCE_LABEL[src[1]]) return `${variantLabel(src[2])}［${SOURCE_LABEL[src[1]]}］`;
   const h = v.match(/^(.*)_h(\d+)$/);  // e.g. slim10_h168: beta0 fitted to the real height
   if (h) return `${VARIANT_LABEL[h[1]] || h[1]}・身長 ${(h[2] / 100).toFixed(2)} m`;
   return VARIANT_LABEL[v] || v;

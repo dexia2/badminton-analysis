@@ -57,7 +57,7 @@ SMPLX_CANDIDATES = [Path(p) for p in (os.environ.get("SMPLX_NEUTRAL_NPZ"),) if p
     Path.home() / "Downloads/動画3D_staging/weights/smplx/SMPLX_NEUTRAL.npz"]
 SAFE_NAME = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 # slim10 (beta1 - 1) is the default: LHM++'s own betas read as too thick (user review 2026-12-15)
-DEFAULT_ORDER = ["slim10_h", "slim10", "pred"]  # "slim10_h" = slim10 fitted to the real height
+DEFAULT_ORDER = ["jo15m_pred_h", "slim10_h", "slim10", "pred"]  # jo15m_ = 2015 1080p source; slim10_h = height-fitted
 REAL_HEIGHT_M = {"lin_dan": 1.78, "wang_shixian": 1.68}  # Wikipedia infoboxes (Dec 2026)
 PLAYER_PREFIX = {"lin_dan": "LD_", "wang_shixian": "WSX"}
 DISPLAY = {"lin_dan": "林丹 (Lin Dan)", "wang_shixian": "王適嫻 (Wang Shixian)"}
@@ -234,7 +234,8 @@ def prune(core: dict, min_opacity: float) -> tuple[dict, np.ndarray]:
     return {k: (v[keep] if k in per_splat else v) for k, v in core.items()}, keep
 
 
-def build_variant(core: dict, player: str, spec: str, out_root: Path, min_opacity: float = 0.0) -> dict:
+def build_variant(core: dict, player: str, spec: str, out_root: Path, min_opacity: float = 0.0,
+                  prefix: str = "") -> dict:
     height = None
     if "@" in spec:  # e.g. slim10@1.68 -> "slim10_h168": beta0 fitted to the given height
         spec, hs = spec.split("@", 1)
@@ -265,6 +266,7 @@ def build_variant(core: dict, player: str, spec: str, out_root: Path, min_opacit
     q[:, 0] += 255 - q.sum(1)
     skin = (q | (core["w_idx"].astype(np.int64) << 8)).astype("<u2")
 
+    name = prefix + name
     d = (out_root / player / name).resolve()
     if d.parent != (out_root / player).resolve():
         raise SystemExit(f"refusing to write outside {out_root / player}: {d}")
@@ -350,6 +352,8 @@ def main() -> None:
     ap.add_argument("--betas", default="pred,gvhmr")
     ap.add_argument("--out-dir", type=Path, default=WEB)
     ap.add_argument("--no-verify", action="store_true")
+    ap.add_argument("--variant-prefix", default="",
+                    help="prepended to variant names, e.g. jo15_ for an avatar built from another match")
     ap.add_argument("--min-opacity", type=float, default=0.03,
                     help="drop splats below this opacity (0.03 removes ~15%% of splats, ~0.6%% of the opacity)")
     args = ap.parse_args()
@@ -361,9 +365,11 @@ def main() -> None:
     core = dict(np.load(args.core)) if args.core else {"betas_pred": np.zeros(10)}
     check = args.core.parent / "check_pose.npz" if args.core else Path("/nonexistent")
     for spec in args.betas.split(","):
-        r = build_variant(core, args.player, spec.strip(), out_root, args.min_opacity)
+        if args.variant_prefix and not SAFE_NAME.match(args.variant_prefix):
+            raise SystemExit(f"--variant-prefix must match {SAFE_NAME.pattern}")
+        r = build_variant(core, args.player, spec.strip(), out_root, args.min_opacity, args.variant_prefix)
         line = f"{args.player}/{r['variant']}: betas[:4]={np.round(r['betas'][:4], 2).tolist()} {json.dumps(r['measure'])}"
-        if r["variant"] == "pred" and check.exists() and not args.no_verify:
+        if r["variant"] == args.variant_prefix + "pred" and check.exists() and not args.no_verify:
             line += f"\n    verify vs LHM++ posed check frame: {verify(r['dir'], check)}"
             write_check_json(r["dir"], check, r["keep"])
         print(line)
