@@ -609,7 +609,7 @@ function renderCollections() {
   let total = 0, reviewedN = 0, classN = 0;
   for (const d of domains()) {
     const classes = [...COLL()[d].classes];
-    if (d === 'shot' && S.clips.some((c) => c.source === 'manual' && c.kind === 'shot')) classes.push({ key: 'manual', group: 'manual', label: '手動登録クリップ' });
+    if (S.clips.some((c) => c.source === 'manual' && domainOf(c) === d)) classes.push({ key: 'manual', group: 'manual', label: '手動登録クリップ' });
     const groups = [];
     for (const c of classes) { let g = groups.find((x) => x.g === c.group); if (!g) groups.push(g = { g: c.group, items: [] }); g.items.push(c); }
     if (domains().length > 1) rows.push(`<div class="facet-title">${d === 'shot' ? 'ショット' : 'ラリー'}</div>`);
@@ -670,23 +670,22 @@ function renderFacets() {
 }
 function renderPattern() {
   const el = $('pattern');
-  const d = S.filter.kind === 'rally' ? 'rally' : 'shot';
-  if (S.filter.kind === 'all') { S.filter.kind = 'shot'; }
+  const d = S.filter.kind === 'rally' ? 'rally' : 'shot';  // 'all' shows the shot table
   const facets = COLL()[d].facets;
   if (!facets[S.patternCol]) S.patternCol = Object.keys(facets)[0];
   const col = S.patternCol;
-  const savedC = S.filter.classes, savedF = S.filter.facets[col];
-  S.filter.classes = new Set(); delete S.filter.facets[col];
+  const savedC = S.filter.classes, savedF = S.filter.facets[col], savedK = S.filter.kind;
+  S.filter.classes = new Set(); delete S.filter.facets[col]; S.filter.kind = d;  // count this domain only
   const counts = new Map();
   for (const c of S.clips) {
     if (!passes(c)) continue;
     const k = `${classOf(c)}|${facetOf(c, col)}`;
     counts.set(k, (counts.get(k) || 0) + 1);
   }
-  S.filter.classes = savedC; if (savedF) S.filter.facets[col] = savedF;
+  S.filter.classes = savedC; if (savedF) S.filter.facets[col] = savedF; S.filter.kind = savedK;
   const vals = facets[col].values.filter((v) => v.key !== 'unknown' || [...counts.keys()].some((k) => k.endsWith('|unknown')));
   const classes = [...COLL()[d].classes];
-  if (d === 'shot' && [...counts.keys()].some((k) => k.startsWith('manual|'))) classes.push({ key: 'manual', group: 'manual', label: '手動登録クリップ' });
+  if ([...counts.keys()].some((k) => k.startsWith('manual|'))) classes.push({ key: 'manual', group: 'manual', label: '手動登録クリップ' });
   const otherFacets = Object.entries(S.filter.facets).filter(([k, v]) => k !== col && v.size);
   let html = `<div class="row" style="justify-content:space-between"><div class="row"><b>パターン表</b>
       <span class="sub">行＝コレクション、列＝</span><select id="pt-col" style="width:auto">${Object.entries(facets).map(([k, v]) =>
@@ -712,6 +711,7 @@ function renderPattern() {
   $('pt-close').onclick = () => togglePattern(false);
   el.querySelectorAll('td.cell').forEach((td) => td.onclick = () => {
     if (td.classList.contains('zero')) return;
+    S.filter.kind = d;  // a cell is one domain; syncFilterUI() (via applyFilter) shows it in the selector
     S.filter.classes = new Set([td.dataset.c]);
     if (td.dataset.v) S.filter.facets[col] = new Set([td.dataset.v]); else delete S.filter.facets[col];
     activePreset = null;
@@ -1087,8 +1087,9 @@ function deleteManual() {
   S.ann.manual_clips = S.ann.manual_clips.filter((m) => m.clip_id !== c.clip_id);
   delete S.ann.clips[c.clip_id];
   rebuildClips(); scheduleSave(0);
+  V().pause();
   S.cur = null;
-  applyFilter(false); renderInfo();
+  applyFilter(false); renderInfo(); syncButtons();
 }
 function alertMsg(t) { $('save-status').className = 'status err'; $('save-status').textContent = t; }
 
@@ -1260,6 +1261,7 @@ function abPoint() {
   const t = V().currentTime;
   if (!S.ab || S.abStep === 0) { S.ab = [t, null]; S.abStep = 1; }
   else if (S.abStep === 1) {
+    if (Math.abs(t - S.ab[0]) < 0.05) { S.ab = null; S.abStep = 0; syncButtons(); return; }  // zero-width: cancel
     S.ab = t > S.ab[0] ? [S.ab[0], t] : [t, S.ab[0]];
     S.abStep = 2; S.loop = true; V().currentTime = S.ab[0];
   } else { S.ab = null; S.abStep = 0; }

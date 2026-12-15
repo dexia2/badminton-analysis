@@ -833,7 +833,10 @@ def discover_videos(work: Path, root: Path, extra: list[str]) -> dict:
         vid, sep, path = item.partition("=")
         if not sep or not SAFE_ID.match(vid):
             raise SystemExit(f"--video expects ID=PATH with a safe ID, got {item!r}")
-        cands.append((vid, _repo_path(path, root)))
+        p = _repo_path(path, root) if path else None
+        if p is None:
+            raise SystemExit(f"--video {vid}=: the path is empty")
+        cands.append((vid, p))
     for vid, p in cands:
         info = probe_video(p)
         found[vid] = {"video_path": _rel(p), "match_id": vid, "analyzed": False,

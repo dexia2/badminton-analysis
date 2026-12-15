@@ -182,7 +182,10 @@ class ViewerHandler(SimpleHTTPRequestHandler):
 
     def translate_path(self, path: str) -> str:
         """Map a URL path to a file under the root, or '' when it must not be served."""
-        path = urllib.parse.unquote(urllib.parse.urlsplit(path).path, errors="strict")
+        try:
+            path = urllib.parse.unquote(urllib.parse.urlsplit(path).path, errors="strict")
+        except UnicodeDecodeError:  # e.g. /%ff: refuse instead of dropping the connection
+            return ""
         if "\x00" in path or "\\" in path:
             return ""
         parts = [p for p in posixpath.normpath(path).split("/") if p]
@@ -205,6 +208,8 @@ class ViewerHandler(SimpleHTTPRequestHandler):
 
     # ---- static files with Range
     def send_head(self):
+        # one handler serves a whole keep-alive connection: never carry the previous Range length over
+        self._remaining = None
         if not self._host_ok():
             self.send_error(HTTPStatus.FORBIDDEN, "bad Host header")
             return None
@@ -278,6 +283,13 @@ class ViewerHandler(SimpleHTTPRequestHandler):
                 remaining -= len(chunk)
         except (BrokenPipeError, ConnectionResetError):
             pass  # the browser cancels range requests all the time while seeking
+        finally:
+            self._remaining = None
+
+    def list_directory(self, path):
+        """No directory listings (they would name dotfiles such as .git); index.html is still served."""
+        self.send_error(HTTPStatus.FORBIDDEN, "directory listing disabled")
+        return None
 
     # ---- API
     def do_GET(self):
@@ -358,9 +370,13 @@ class ViewerServer(ThreadingHTTPServer):
             if target.is_file():
                 shutil.copy2(target, target.with_name(target.name + ".bak"))
             fd, tmp = tempfile.mkstemp(dir=str(target.parent), prefix=".annotations.", suffix=".tmp")
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(doc, f, ensure_ascii=False, indent=1)
-            os.replace(tmp, target)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    json.dump(doc, f, ensure_ascii=False, indent=1)
+                os.replace(tmp, target)
+            except BaseException:
+                Path(tmp).unlink(missing_ok=True)  # never leave .annotations.*.tmp behind
+                raise
         return doc
 
 
@@ -390,6 +406,8 @@ def self_test() -> int:
         data = bytes(range(256)) * 40  # 10240 bytes
         (root / "work" / "v.mp4").write_bytes(data)
         (root / "sim" / "a.html").write_text("<html>ok</html>")
+        (root / "sim" / "idx").mkdir()
+        (root / "sim" / "idx" / "index.html").write_text("<html>" + "x" * 300 + "</html>")  # served for /sim/idx/
         try:
             os.symlink(base / "outside.txt", root / "sim" / "link.txt")
             has_symlink = True
@@ -463,6 +481,25 @@ def self_test() -> int:
             if has_symlink:
                 s, _, b = req("GET", "/sim/link.txt")
                 results["symlink escape refused"] = s == 403 and b"outside" not in b
+            # one keep-alive connection: a small file, then a directory, then the file again
+            seq = []
+            try:
+                c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                for pth in ("/sim/a.html", "/sim/idx/", "/sim/a.html"):  # dir -> its index.html
+                    c.putrequest("GET", pth, skip_host=True, skip_accept_encoding=True)
+                    c.putheader("Host", f"127.0.0.1:{port}")
+                    c.endheaders()
+                    r = c.getresponse()
+                    body = r.read()
+                    seq.append((r.status, int(r.getheader("Content-Length") or -1) == len(body)))
+                c.close()
+            except OSError:  # a truncated body makes the next response time out
+                seq.append(None)
+            results["keep-alive: file, dir, file (no truncation)"] = seq == [(200, True)] * 3
+            s, _, _ = req("GET", "/sim/")
+            results["directory listing refused"] = s == 403
+            s, _, _ = req("GET", "/%ff")
+            results["bad UTF-8 escape -> 403"] = s == 403
             s, _, _ = req("GET", "/sim/a.html", {"Host": "evil.example:80"})
             results["bad Host refused"] = s == 403
 

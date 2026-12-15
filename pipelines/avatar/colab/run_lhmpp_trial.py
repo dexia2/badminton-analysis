@@ -47,7 +47,7 @@ import numpy as np
 LHMPP = "/content/LHM-plusplus"
 MODEL_NAME = "LHMPP-700M-PixelShuffle"
 # motion clip-id prefix per player (work/avatar_lhmpp/data/motions/<prefix>...)
-PLAYER_PREFIX = {"lin_dan": "LD_", "wang_shixian": "WSX-", "an_seyoung": "ASY"}
+PLAYER_PREFIX = {"lin_dan": "LD_", "wang_shixian": "WSX-", "an_seyoung": "ASY_"}  # motion clip-id prefixes (= build_avatar_bundle)
 BATCH = 40
 
 
