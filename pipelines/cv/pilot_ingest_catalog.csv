@@ -1,3 +1,7 @@
 match_id,title,url,query,tournament,date,player,era,opponent,camera_priority
 LD_2012_OG_F,London 2012 Olympics MS Final Lin Dan vs Lee Chong Wei,https://www.youtube.com/watch?v=ytjD4f_I0sc,,Olympic Games,2012,lin_dan,2009-2013_allround_control,Lee Chong Wei,P1
 WSX-2014-AE-F,All England 2014 WS Final Wang Shixian vs Li Xuerui,https://www.youtube.com/watch?v=FZwZxetcvFM,,All England Open Super Series Premier,2014,wang_shixian,2014-2016_tactical_maturity,Li Xuerui,high
+LD_2011_WC_F,World Championships 2011 MS Final Lin Dan vs Lee Chong Wei,https://www.youtube.com/watch?v=WI8Od4jBpUc,,BWF World Championships,2011,lin_dan,2009-2013_allround_control,Lee Chong Wei,high
+LD_2017_WC_F,World Championships 2017 MS Final Lin Dan vs Viktor Axelsen,https://www.youtube.com/watch?v=96BxU1YzB7w,,BWF World Championships,2017,lin_dan,2014-2020_veteran,Viktor Axelsen,high
+LD_2019_MO_F,Malaysia Open 2019 MS Final Lin Dan vs Chen Long,https://www.youtube.com/watch?v=bACp9Fpnwtg,,Malaysia Open,2019,lin_dan,2014-2020_veteran,Chen Long,high
+ASY_2024_OG_F,Paris 2024 Olympics WS Final An Se-young vs He Bingjiao,https://www.youtube.com/watch?v=tGTCaUf-LN4,,Olympic Games,2024,an_seyoung,2023-2024_defensive_control,He Bingjiao,P1

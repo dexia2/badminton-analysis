@@ -267,7 +267,7 @@ function telemetry(J, hand) {
 // ---------------------------------------------------------------- racket (estimated: fixed grip)
 // GVHMR gives no hand pose and the racket itself is not measured (see work/avatar_lhmpp/racket/RESULTS.md),
 // so the racket is rigidly attached to the dominant wrist with a forehand "handshake" grip.
-const HANDEDNESS = { lin_dan: 'left', wang_shixian: 'right' };
+const HANDEDNESS = { lin_dan: 'left', wang_shixian: 'right', an_seyoung: 'right' };
 const RACKET = { butt: -0.08, handleTop: 0.12, throat: 0.295, head: 0.44, headA: 0.115, headB: 0.145 };
 const TRAIL_SEC = 0.5, TRAIL_N = 26;
 /** Finger joint rotations (SMPL-X 25-39 left / 40-54 right) that close the dominant hand on a grip.

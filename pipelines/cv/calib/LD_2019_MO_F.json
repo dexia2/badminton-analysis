@@ -1,0 +1,104 @@
+{
+  "match_id": "LD_2019_MO_F",
+  "reference": "raw_videos/LD_2019_MO_F.mp4 at 770 s (main high-back camera)",
+  "image_size": [
+    1920,
+    1080
+  ],
+  "points": [
+    {
+      "name": "doubles_far_left",
+      "uv": [
+        561,
+        459
+      ]
+    },
+    {
+      "name": "doubles_far_right",
+      "uv": [
+        1357,
+        459
+      ]
+    },
+    {
+      "name": "doubles_near_left",
+      "uv": [
+        310,
+        1001
+      ]
+    },
+    {
+      "name": "doubles_near_right",
+      "uv": [
+        1606,
+        1001
+      ]
+    },
+    {
+      "name": "post_top_left",
+      "uv": [
+        468,
+        437
+      ]
+    },
+    {
+      "name": "post_top_right",
+      "uv": [
+        1441,
+        437
+      ]
+    },
+    {
+      "name": "post_base_left",
+      "uv": [
+        472,
+        664
+      ]
+    },
+    {
+      "name": "post_base_right",
+      "uv": [
+        1442,
+        664
+      ]
+    }
+  ],
+  "source_dataset": "custom_lin_dan",
+  "era_tags": [
+    "lin_dan_late_2014_2019",
+    "post_115cm_service_rule",
+    "fhd_1080p_broadcast",
+    "fps_25_or_30",
+    "bwf_standard_high_back_cam"
+  ],
+  "players": [
+    {
+      "player_id": "lin_dan",
+      "jersey": "black",
+      "torso_lab_ref": [
+        52.5,
+        120.7,
+        126.1
+      ],
+      "handedness": "left",
+      "height_m": 1.78
+    },
+    {
+      "player_id": "chen_long",
+      "jersey": "blue",
+      "torso_lab_ref": [
+        50.1,
+        132.8,
+        99.9
+      ],
+      "handedness": "right",
+      "height_m": 1.87
+    }
+  ],
+  "notes": "points: manual landmarks on the main-camera frame at 770 s (zoomed crops), refined with court lines. torso_lab_ref: OpenCV 8-bit Lab medians of YOLOv8-Pose torso polygons over 13 frames around the reference (same game, fixed ends).",
+  "calib_reference": {
+    "video": "raw_videos/LD_2019_MO_F.mp4",
+    "time_sec": 770,
+    "frame": 19250
+  }
+}

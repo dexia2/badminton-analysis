@@ -359,6 +359,8 @@ def infer_era_tags(
             tags.append("lin_dan_late_2014_2019")
     elif player_id == "wang_shixian":
         tags.append("wang_shixian_career_2010_2016")
+    elif player_id == "an_seyoung" and year is not None and year >= 2023:
+        tags.append("an_seyoung_prime_2023_plus")
 
     if year is not None and year < 2018:
         tags.append("pre_115cm_service_rule")

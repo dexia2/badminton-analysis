@@ -46,7 +46,7 @@ from extract_structured_insights import (  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 KB_KEYS = ("player", "era", "category", "insight", "evidence_quote", "source_ref", "sim_parameter_hint")
-PLAYER_ERA_PREFIX = {"lin_dan": "lin_dan_", "wang_shixian": "wang_shixian_"}
+PLAYER_ERA_PREFIX = {"lin_dan": "lin_dan_", "wang_shixian": "wang_shixian_", "an_seyoung": "an_seyoung_"}
 DUP_RATIO = 0.82
 
 

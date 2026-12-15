@@ -1,0 +1,255 @@
+{
+  "schema_version": "1.0.0",
+  "source": "literature_prior_v1",
+  "status": "prior_only_pending_cv_posterior_update",
+  "player_id": "an_seyoung",
+  "display_name": "An Se-young (安洗瑩 / 안세영)",
+  "handedness": "right",
+  "anthropometrics": {
+    "height_cm": 170,
+    "weight_kg": null
+  },
+  "references": {
+    "profile": "players/an_seyoung/profile.md",
+    "policy_spec": "pipelines/tactics/policy_spec.md",
+    "match_catalog": "players/an_seyoung/match_catalog.csv",
+    "literature": "players/an_seyoung/literature_and_sources.md"
+  },
+  "notes": "Literature-derived priors for simulator initialisation and Bayesian updating once Stage 4 CV data exist. Only the values listed under literature_anchors come from sources; every other number is a hand-set prior, placed relative to wang_shixian_2014 (same handedness, 2 cm shorter) and kept at low confidence_weight. Rally temporal baselines use the same international WS benchmark as Wang Shixian (7.8-13.0 s / 6.6-10.5 strokes). Weight is not published by BWF or Wikipedia, so it is left null. shot_type_distribution_prior sums to 1.0 over non-service ShuttleSet-3D shot types.",
+  "eras": {
+    "an_seyoung_2024": {
+      "source": "literature_prior_v1",
+      "era_policy_id": "an_seyoung_2024",
+      "profile_era_tag": "2023-2024_defensive_control",
+      "target_years": "2023-2024",
+      "label_ja": "第1期：多球ラリー・省エネ守備支配期（2023 世界選手権・アジア大会・2024 パリ五輪）",
+      "label_en": "Era 1: Multi-shot rally control and low-energy defence (2023 World Champs, Asian Games, Paris 2024)",
+      "shot_type_distribution_prior": {
+        "smash": 0.04,
+        "half_smash": 0.06,
+        "drop": 0.07,
+        "slice_drop": 0.09,
+        "clear": 0.18,
+        "attacking_clear": 0.05,
+        "net_shot": 0.11,
+        "cross_net": 0.04,
+        "net_kill": 0.02,
+        "push": 0.05,
+        "rush": 0.01,
+        "drive": 0.04,
+        "flat_lift": 0.03,
+        "lob": 0.12,
+        "defensive_return": 0.04,
+        "block": 0.05
+      },
+      "service_mix_prior": {
+        "short_service": 0.82,
+        "long_service": 0.18
+      },
+      "straight_vs_cross_attack_ratio": {
+        "straight": 0.6,
+        "cross": 0.4
+      },
+      "target_rally_length": {
+        "mean_strokes": 11.0,
+        "p50_strokes": 9.5,
+        "p90_strokes": 21.0,
+        "mean_duration_s": 12.0,
+        "pace_variance_within_rally_s": 0.24
+      },
+      "phase_ratios": {
+        "net_play_ratio": 0.24,
+        "attack_ratio": 0.17,
+        "defense_ratio": 0.26,
+        "neutral_rally_build_ratio": 0.33,
+        "clutch_gear_shift_delta_attack": 0.05,
+        "unforced_error_rate_prior": 0.06
+      },
+      "hold_and_deception": {
+        "hold_frequency": 0.25,
+        "hold_duration_ms_mean": 115,
+        "hold_duration_ms_p90": 185,
+        "prep_pose_similarity_prior": 0.9,
+        "reverse_slice_share_of_drops": 0.45
+      },
+      "kinematic_movement_priors": {
+        "contact_height_ratio": 1.52,
+        "jump_air_time_ms": 250,
+        "smash_initial_speed_kmh_mean": 245.0,
+        "smash_steepness_deg": 15.0,
+        "max_sprint_speed_mps": 5.5,
+        "distance_per_shot_m": 1.9,
+        "steps_per_shot": 1.95,
+        "com_vertical_oscillation_cm": 4.8,
+        "split_step_offset_ms": -10,
+        "recovery_time_to_base_ms": 520,
+        "base_position_bias_xy_m": [
+          0.0,
+          -0.15
+        ],
+        "fatigue_resistance_index": 0.95
+      },
+      "ws_specific_priors": {
+        "net_shot_height_clearance_m": 0.08,
+        "forced_lift_rate_prior": 0.4,
+        "four_corner_entropy_prior": 0.9,
+        "clear_depth_margin_cm": 32.0,
+        "active_attack_conversion_rate_prior": 0.42
+      },
+      "prior_uncertainty": {
+        "confidence_weight": 0.25,
+        "dirichlet_concentration": 25.0
+      },
+      "literature_anchors": {
+        "multi_shot_share_scoring_rallies": {
+          "value": 0.61,
+          "source": "Yuan et al. 2024 PLoS ONE §4.3.1 (2023, 10 matches vs world No.2-5)"
+        },
+        "multi_shot_share_conceding_rallies": {
+          "value": 0.53,
+          "source": "Yuan et al. 2024 §4.3.1"
+        },
+        "opponent_points_via_serve_receive_share": {
+          "value": 0.17,
+          "source": "Yuan et al. 2024 §4.3.1 (share of opponents' points, not An's shots)"
+        },
+        "penultimate_shot_scoring_rallies": {
+          "value": {
+            "clear_or_lift": 0.26,
+            "smash": 0.14,
+            "drop": 0.11,
+            "net_kill": 0.09
+          },
+          "source": "Yuan et al. 2024 §4.3.2(1)"
+        },
+        "penultimate_shot_conceding_rallies": {
+          "value": {
+            "block": 0.2,
+            "lob": 0.22,
+            "net_kill": 0.03,
+            "smash": 0.06
+          },
+          "source": "Yuan et al. 2024 §4.3.2(1)"
+        },
+        "last_shot_scoring_clear_or_lift": {
+          "value": 0.35,
+          "source": "Yuan et al. 2024 §4.3.2(1)"
+        },
+        "frontcourt_mix_vs_chen_yufei_asian_games": {
+          "value": {
+            "lift": 0.55,
+            "net": 0.34,
+            "cross_net": 0.09
+          },
+          "source": "李传升等 2024 p.367 (Table 3 gives net 0.36)"
+        },
+        "service": {
+          "value": "mostly backhand short serve to front zones 1 and 5",
+          "source": "李传升等 2024 pp.367, 369"
+        }
+      }
+    },
+    "an_seyoung_2026": {
+      "source": "literature_prior_v1",
+      "era_policy_id": "an_seyoung_2026",
+      "profile_era_tag": "2025-2026_attacking_evolution",
+      "target_years": "2025-2026",
+      "label_ja": "第2期：攻撃進化期（パワー・ディセプション上積み、2025–2026 年 各 11 勝）",
+      "label_en": "Era 2: Attacking evolution (added power and deception; 11 titles in each of 2025 and 2026)",
+      "shot_type_distribution_prior": {
+        "smash": 0.06,
+        "half_smash": 0.07,
+        "drop": 0.07,
+        "slice_drop": 0.1,
+        "clear": 0.16,
+        "attacking_clear": 0.06,
+        "net_shot": 0.11,
+        "cross_net": 0.04,
+        "net_kill": 0.03,
+        "push": 0.05,
+        "rush": 0.01,
+        "drive": 0.04,
+        "flat_lift": 0.02,
+        "lob": 0.1,
+        "defensive_return": 0.03,
+        "block": 0.05
+      },
+      "service_mix_prior": {
+        "short_service": 0.82,
+        "long_service": 0.18
+      },
+      "straight_vs_cross_attack_ratio": {
+        "straight": 0.58,
+        "cross": 0.42
+      },
+      "target_rally_length": {
+        "mean_strokes": 10.0,
+        "p50_strokes": 8.5,
+        "p90_strokes": 19.0,
+        "mean_duration_s": 11.0,
+        "pace_variance_within_rally_s": 0.28
+      },
+      "phase_ratios": {
+        "net_play_ratio": 0.24,
+        "attack_ratio": 0.22,
+        "defense_ratio": 0.22,
+        "neutral_rally_build_ratio": 0.32,
+        "clutch_gear_shift_delta_attack": 0.07,
+        "unforced_error_rate_prior": 0.055
+      },
+      "hold_and_deception": {
+        "hold_frequency": 0.3,
+        "hold_duration_ms_mean": 120,
+        "hold_duration_ms_p90": 190,
+        "prep_pose_similarity_prior": 0.92,
+        "reverse_slice_share_of_drops": 0.48
+      },
+      "kinematic_movement_priors": {
+        "contact_height_ratio": 1.53,
+        "jump_air_time_ms": 260,
+        "smash_initial_speed_kmh_mean": 260.0,
+        "smash_steepness_deg": 15.5,
+        "max_sprint_speed_mps": 5.5,
+        "distance_per_shot_m": 1.85,
+        "steps_per_shot": 1.9,
+        "com_vertical_oscillation_cm": 4.6,
+        "split_step_offset_ms": -10,
+        "recovery_time_to_base_ms": 510,
+        "base_position_bias_xy_m": [
+          0.0,
+          -0.15
+        ],
+        "fatigue_resistance_index": 0.95
+      },
+      "ws_specific_priors": {
+        "net_shot_height_clearance_m": 0.08,
+        "forced_lift_rate_prior": 0.44,
+        "four_corner_entropy_prior": 0.91,
+        "clear_depth_margin_cm": 30.0,
+        "active_attack_conversion_rate_prior": 0.47
+      },
+      "prior_uncertainty": {
+        "confidence_weight": 0.25,
+        "dirichlet_concentration": 25.0
+      },
+      "literature_anchors": {
+        "move_less_than_opponent": {
+          "value": "training focus",
+          "source": "BWF 2026-12-08, coach Lee Hyun-il"
+        },
+        "more_attacking_game": {
+          "value": "training focus since Jan 2026",
+          "source": "India Today 2026-10-31 quoting Lee Hyun-il"
+        },
+        "shorter_matches_via_tempo_and_fast_attack": {
+          "value": "qualitative",
+          "source": "더팩트 2026-08-25"
+        },
+        "season_record_2026": {
+          "value": "73-2, 11 titles",
+          "source": "Wikipedia (rev. 2026-12-13)"
+        }
+      }
+    }
+  }
+}

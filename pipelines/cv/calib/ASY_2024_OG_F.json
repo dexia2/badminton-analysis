@@ -1,0 +1,105 @@
+{
+  "match_id": "ASY_2024_OG_F",
+  "reference": "raw_videos/ASY_2024_OG_F.mp4 at 420 s (main back camera)",
+  "image_size": [
+    1920,
+    1080
+  ],
+  "points": [
+    {
+      "name": "doubles_far_left",
+      "uv": [
+        642,
+        487
+      ]
+    },
+    {
+      "name": "doubles_far_right",
+      "uv": [
+        1276,
+        484
+      ]
+    },
+    {
+      "name": "doubles_near_left",
+      "uv": [
+        354,
+        1007
+      ]
+    },
+    {
+      "name": "doubles_near_right",
+      "uv": [
+        1576,
+        1005
+      ]
+    },
+    {
+      "name": "post_top_left",
+      "uv": [
+        540,
+        457
+      ]
+    },
+    {
+      "name": "post_top_right",
+      "uv": [
+        1380,
+        455
+      ]
+    },
+    {
+      "name": "post_base_left",
+      "uv": [
+        540,
+        661
+      ]
+    },
+    {
+      "name": "post_base_right",
+      "uv": [
+        1380,
+        656
+      ]
+    }
+  ],
+  "source_dataset": "custom_an_seyoung",
+  "era_tags": [
+    "an_seyoung_prime_2023_plus",
+    "modern_bwf_2023_plus",
+    "post_115cm_service_rule",
+    "fhd_1080p_broadcast",
+    "fps_25_or_30",
+    "bwf_standard_high_back_cam"
+  ],
+  "players": [
+    {
+      "player_id": "an_seyoung",
+      "jersey": "white",
+      "torso_lab_ref": [
+        223.8,
+        136.6,
+        122.0
+      ],
+      "handedness": "right",
+      "height_m": 1.7
+    },
+    {
+      "player_id": "he_bingjiao",
+      "jersey": "yellow",
+      "torso_lab_ref": [
+        188.2,
+        128.2,
+        194.5
+      ],
+      "handedness": "left",
+      "height_m": 1.69
+    }
+  ],
+  "notes": "points: manual landmarks on the main-camera frame at 420 s (zoomed crops), refined with court lines. torso_lab_ref: OpenCV 8-bit Lab medians of YOLOv8-Pose torso polygons over 13 frames (414-426 s), players picked by feet inside the court. Kit colours read from the video (An white, He yellow).",
+  "calib_reference": {
+    "video": "raw_videos/ASY_2024_OG_F.mp4",
+    "time_sec": 420,
+    "frame": 10500
+  }
+}

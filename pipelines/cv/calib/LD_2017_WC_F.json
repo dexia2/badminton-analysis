@@ -1,0 +1,104 @@
+{
+  "match_id": "LD_2017_WC_F",
+  "reference": "raw_videos/LD_2017_WC_F.mp4 at 1438 s (main high-back camera)",
+  "image_size": [
+    1280,
+    720
+  ],
+  "points": [
+    {
+      "name": "doubles_far_left",
+      "uv": [
+        404,
+        400
+      ]
+    },
+    {
+      "name": "doubles_far_right",
+      "uv": [
+        874,
+        400
+      ]
+    },
+    {
+      "name": "doubles_near_left",
+      "uv": [
+        278,
+        678
+      ]
+    },
+    {
+      "name": "doubles_near_right",
+      "uv": [
+        1002,
+        678
+      ]
+    },
+    {
+      "name": "post_top_left",
+      "uv": [
+        355,
+        370
+      ]
+    },
+    {
+      "name": "post_top_right",
+      "uv": [
+        922,
+        370
+      ]
+    },
+    {
+      "name": "post_base_left",
+      "uv": [
+        353,
+        503
+      ]
+    },
+    {
+      "name": "post_base_right",
+      "uv": [
+        920,
+        503
+      ]
+    }
+  ],
+  "source_dataset": "custom_lin_dan",
+  "era_tags": [
+    "lin_dan_late_2014_2019",
+    "pre_115cm_service_rule",
+    "hd_720p_broadcast",
+    "fps_50_or_60",
+    "bwf_standard_high_back_cam"
+  ],
+  "players": [
+    {
+      "player_id": "lin_dan",
+      "jersey": "white",
+      "torso_lab_ref": [
+        108.6,
+        128.1,
+        134.5
+      ],
+      "handedness": "left",
+      "height_m": 1.78
+    },
+    {
+      "player_id": "viktor_axelsen",
+      "jersey": "red",
+      "torso_lab_ref": [
+        65.4,
+        155.6,
+        128.5
+      ],
+      "handedness": "right",
+      "height_m": 1.94
+    }
+  ],
+  "notes": "points: manual landmarks on the main-camera frame at 1438 s (zoomed crops), refined with court lines. torso_lab_ref: OpenCV 8-bit Lab medians of YOLOv8-Pose torso polygons over 13 frames around the reference (same game, fixed ends).",
+  "calib_reference": {
+    "video": "raw_videos/LD_2017_WC_F.mp4",
+    "time_sec": 1438,
+    "frame": 71900
+  }
+}

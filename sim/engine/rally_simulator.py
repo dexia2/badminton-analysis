@@ -1310,8 +1310,8 @@ class RallySimulator:
             ss3d_record: Dict[str, Any] = {
                 "schema_version": "1.0.0",
                 "source_dataset": (
-                    "custom_lin_dan" if hitter.profile.player_id == "lin_dan"
-                    else ("custom_wang_shixian" if hitter.profile.player_id == "wang_shixian" else "custom_other")
+                    f"custom_{hitter.profile.player_id}"
+                    if hitter.profile.player_id in ("lin_dan", "wang_shixian", "an_seyoung") else "custom_other"
                 ),
                 "match_id": match_id,
                 "video_id": None,

@@ -31,7 +31,7 @@ from typing import Any
 
 LOG = logging.getLogger("extract_structured_insights")
 
-VALID_PLAYERS = ("lin_dan", "wang_shixian", "other")
+VALID_PLAYERS = ("lin_dan", "wang_shixian", "an_seyoung", "other")
 
 VALID_ERAS = (
     "lin_dan_2008",
@@ -39,6 +39,8 @@ VALID_ERAS = (
     "lin_dan_2016",
     "wang_shixian_2011",
     "wang_shixian_2014",
+    "an_seyoung_2024",
+    "an_seyoung_2026",
     "general",
 )
 
@@ -48,6 +50,8 @@ ERA_MAPPING_NOTES = {
     "lin_dan_2016": "2014-2019_economical_taiji (Rio 2016 / All England 2016: ultra-economical Taiji control)",
     "wang_shixian_2011": "2009-2011_breakout_world_no1 (2011 All England / World No.1: front-court touch & 4-corner control)",
     "wang_shixian_2014": "2014-2016_tactical_maturity (2014 All England: mature rally control, defense-to-counter)",
+    "an_seyoung_2024": "2023-2024_defensive_control (2023 World / 2024 Paris gold: multi-shot rallies, low-energy coverage)",
+    "an_seyoung_2026": "2025-2026_attacking_evolution (2025-2026 dominance: added power and deception to the defence)",
 }
 
 VALID_CATEGORIES = (
@@ -83,9 +87,9 @@ PROMPT_TEMPLATES: dict[str, dict[str, str]] = {
             "パラメータ設計に資する構造化インサイトのみを厳密なJSON配列で抽出してください。\n\n"
             "【出力スキーマ（JSONオブジェクトの配列）】\n"
             "各要素は必ず以下の6キーを持つこと:\n"
-            '  - "player": "lin_dan" | "wang_shixian" | "other"\n'
+            '  - "player": "lin_dan" | "wang_shixian" | "an_seyoung" | "other"\n'
             '  - "era": "lin_dan_2008" | "lin_dan_2012" | "lin_dan_2016" | '
-            '"wang_shixian_2011" | "wang_shixian_2014" | "general"\n'
+            '"wang_shixian_2011" | "wang_shixian_2014" | "an_seyoung_2024" | "an_seyoung_2026" | "general"\n'
             '  - "category": "shot_distribution" | "footwork_kinematics" | "net_deception" | '
             '"tactical_pattern" | "defense_transition" | "clutch_gear_shift" | '
             '"matchup_dynamics" | "biomechanics"\n'
@@ -98,7 +102,9 @@ PROMPT_TEMPLATES: dict[str, dict[str, str]] = {
             "- lin_dan_2012: 2009-2013 拉吊突撃・オールラウンド緩急支配期\n"
             "- lin_dan_2016: 2014-2019 超省エネ・拉吊太極コントロール期\n"
             "- wang_shixian_2011: 2009-2011 ブレイクアウト＆世界1位期\n"
-            "- wang_shixian_2014: 2014-2016 戦術的成熟＆全英制覇期\n\n"
+            "- wang_shixian_2014: 2014-2016 戦術的成熟＆全英制覇期\n"
+            "- an_seyoung_2024: 2023-2024 多球ラリー・省エネ守備支配期（世界選手権・パリ五輪制覇）\n"
+            "- an_seyoung_2026: 2025-2026 攻撃進化期（パワー・ディセプションの上積み）\n\n"
             "【厳守事項】\n"
             "1. 入力テキストに根拠がない推測や創作は絶対に含めないこと。\n"
             "2. 該当する戦術・動作インサイトが無い場合は空配列 `[]` のみを返すこと。\n"
@@ -119,9 +125,9 @@ PROMPT_TEMPLATES: dict[str, dict[str, str]] = {
             "only grounded, actionable insights useful for parameterizing a 3D badminton tactical "
             "simulator (ShuttleSet-3D / CoachAI+ era-conditioned policies). Return a strict JSON array.\n\n"
             "Required keys for EVERY object in the JSON array:\n"
-            '  - "player": "lin_dan" | "wang_shixian" | "other"\n'
+            '  - "player": "lin_dan" | "wang_shixian" | "an_seyoung" | "other"\n'
             '  - "era": "lin_dan_2008" | "lin_dan_2012" | "lin_dan_2016" | '
-            '"wang_shixian_2011" | "wang_shixian_2014" | "general"\n'
+            '"wang_shixian_2011" | "wang_shixian_2014" | "an_seyoung_2024" | "an_seyoung_2026" | "general"\n'
             '  - "category": "shot_distribution" | "footwork_kinematics" | "net_deception" | '
             '"tactical_pattern" | "defense_transition" | "clutch_gear_shift" | '
             '"matchup_dynamics" | "biomechanics"\n'
@@ -134,7 +140,9 @@ PROMPT_TEMPLATES: dict[str, dict[str, str]] = {
             "- lin_dan_2012: 2009-2013_allround_control (La-Diao + clutch gear shift)\n"
             "- lin_dan_2016: 2014-2019_economical_taiji (ultra-economical Taiji control)\n"
             "- wang_shixian_2011: 2009-2011_breakout_world_no1 (front-court touch & 4-corner control)\n"
-            "- wang_shixian_2014: 2014-2016_tactical_maturity (mature rally control & defense-to-counter)\n\n"
+            "- wang_shixian_2014: 2014-2016_tactical_maturity (mature rally control & defense-to-counter)\n"
+            "- an_seyoung_2024: 2023-2024_defensive_control (multi-shot rallies, low-energy court coverage)\n"
+            "- an_seyoung_2026: 2025-2026_attacking_evolution (added power and deception)\n\n"
             "Rules:\n"
             "1. Never fabricate facts not supported by the source text.\n"
             "2. If no relevant insight exists in this chunk, return `[]`.\n"

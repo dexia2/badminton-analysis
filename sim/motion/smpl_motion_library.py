@@ -159,10 +159,12 @@ SEED_MOTION_TYPES: Tuple[str, ...] = (
 DEFAULT_PLAYER_HEIGHTS: Dict[str, float] = {
     "lin_dan": 1.78,
     "wang_shixian": 1.68,
+    "an_seyoung": 1.70,
 }
 DEFAULT_PLAYER_HANDEDNESS: Dict[str, str] = {
     "lin_dan": "left",
     "wang_shixian": "right",
+    "an_seyoung": "right",
 }
 
 
