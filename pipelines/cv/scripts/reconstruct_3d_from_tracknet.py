@@ -644,6 +644,17 @@ def process_rally(job: dict[str, Any]) -> dict[str, Any]:
             p0, v0 = fit["p0"], fit["v0"]
             if f_next is not None:
                 land = positions_at(p0, v0, np.array([t_end]))[0]
+                if land[2] < 0.0:
+                    # the fit reaches the floor before the next event (a mis-timed next hit, or the
+                    # fit dipping on a lift): stop at the first floor crossing, not below the court
+                    ts = np.linspace(0.0, t_end, 400)
+                    zs = positions_at(p0, v0, ts)[:, 2]
+                    i = int(np.argmax(zs < 0.0))
+                    if i > 0:
+                        t0, t1 = ts[i - 1], ts[i]
+                        tz = t0 + (t1 - t0) * zs[i - 1] / (zs[i - 1] - zs[i])
+                        land = positions_at(p0, v0, np.array([tz]))[0]
+                        land[2] = 0.0
             else:
                 tr = simulate_trajectory(tuple(p0), tuple(v0), params=PHYS, stop_on_net=False, max_time=4.0)
                 land = np.array(tr.landing_pos if tr.landing_pos else tr.points[-1].pos)
