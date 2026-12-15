@@ -15,6 +15,8 @@
 
 ## Quick Start
 
+別の PC で作業を続けるときは [docs/new_machine_setup.md](docs/new_machine_setup.md) を参照してください。
+
 Python 3.11 以上を推奨します。`sim/`・`pipelines/`・`scripts/` の CLI スクリプト群は Python 標準ライブラリのみで動作します（動画取得時は `yt-dlp` / `ffmpeg`、Colab GPU 推論時は `pipelines/cv/requirements.txt`、PyTorch 学習時は `torch` を任意利用）。
 
 ### 0. リポジトリ全体 End-to-End スモークテスト
@@ -230,6 +232,7 @@ badminton-analysis/
 │   ├── public_datasets_inventory.md           # 公開データセット棚卸し（ShuttleSet / TrackNet 等）
 │   ├── roadmap.md                             # プロジェクト全体ロードマップ
 │   ├── gaussian_avatar_lhmpp_guide.md         # 3DGSアバター（LHM++ × GVHMR × Spark）調査ガイド（手順1〜6は検証済み）
+│   ├── new_machine_setup.md                   # 別PCで作業を続ける手順（clone・work/ 復元・環境構築）
 │   └── schema/
 │       └── shuttleset_3d_schema.json          # ShuttleSet-3D JSON Schema
 ├── players/
