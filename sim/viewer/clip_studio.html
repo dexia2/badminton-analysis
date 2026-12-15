@@ -24,7 +24,18 @@
     #app { display:grid; grid-template-columns:320px 1fr 330px; height:100%; }
     .panel { background:var(--panel); overflow:auto; padding:12px; }
     #left { border-right:1px solid var(--line); display:flex; flex-direction:column; padding:0; overflow:hidden; }
-    #filters { padding:12px; border-bottom:1px solid var(--line); overflow:auto; max-height:64%; }
+    #lhead { padding:12px 12px 6px; border-bottom:1px solid var(--line); }
+    #tabs { display:flex; border-bottom:1px solid var(--line); }
+    #tabs button { flex:1; border:0; border-radius:0; background:transparent; color:var(--muted); padding:7px 0;
+      border-bottom:2px solid transparent; font-weight:600; }
+    #tabs button.active { color:var(--accent); border-bottom-color:var(--accent); }
+    .tabbody { flex:1; overflow:auto; min-height:0; }
+    #tab-browse { padding:6px 12px 12px; }
+    #tab-list { display:none; flex-direction:column; }
+    #lfoot { border-top:1px solid var(--line); padding:8px 12px; display:flex; align-items:center; gap:6px; justify-content:space-between; }
+    #lfoot .mono { font-size:12px; }
+    #right details { margin-top:10px; }
+    #right details > summary { font-size:12px; }
     details { border-top:1px solid var(--line); margin-top:8px; padding-top:4px; }
     summary { cursor:pointer; color:var(--muted); font-size:12px; font-weight:600; padding:3px 0; }
     summary .badge { color:var(--accent); font-weight:400; margin-left:6px; }
@@ -75,7 +86,7 @@
     .chk { display:flex; align-items:center; gap:6px; font-size:12px; margin:3px 0; }
     #listhead { padding:8px 12px; border-bottom:1px solid var(--line); display:flex; justify-content:space-between;
       align-items:center; gap:6px; }
-    #list { overflow:auto; flex:1; }
+    #list { overflow:auto; flex:1; min-height:0; }
     .item { padding:5px 12px; border-bottom:1px solid #20262e; cursor:pointer; font-size:12px; line-height:1.35; }
     .item:hover { background:#20262e; }
     .item.cur { background:#2a2414; border-left:3px solid var(--accent); padding-left:9px; }
@@ -128,7 +139,7 @@
 <div id="app">
   <!-- ======== left: filters + list -->
   <div id="left" class="panel">
-    <div id="filters">
+    <div id="lhead">
       <h1>Clip Studio</h1>
       <div class="sub">試合動画の仮想プレイリスト（元 MP4 ＋ 区間）<span id="api-status" class="status"></span></div>
       <div class="grid2" style="margin-top:8px">
@@ -140,9 +151,11 @@
         <select id="f-kind" style="width:auto"><option value="shot">ショット</option><option value="rally">ラリー</option><option value="all">すべて</option></select>
         <button id="b-pattern" title="球種 × 切り口の件数表（クリックで再生）">パターン表</button>
       </div>
-      <details id="d-coll" open><summary>コレクション（重なりなし・漏れなし）<span id="coll-badge" class="badge"></span></summary>
-        <div id="coll"></div>
-      </details>
+    </div>
+    <div id="tabs"><button data-tab="browse" class="active">コレクション</button><button data-tab="list">一覧 <span id="tab-n" class="mono"></span></button></div>
+    <div id="tab-browse" class="tabbody">
+      <div class="sub" style="margin:4px 0">重なりなし・漏れなし<span id="coll-badge" class="badge" style="color:var(--accent);margin-left:6px"></span></div>
+      <div id="coll"></div>
       <details id="d-facets"><summary>切り口<span id="facet-badge" class="badge"></span></summary>
         <div id="facets"></div>
       </details>
@@ -169,9 +182,14 @@
       <div class="row" style="margin-top:8px"><button id="f-reset">条件をクリア</button>
         <button id="b-reviewed" title="今の絞り込み（コレクション＋切り口＋選手）を確認済みにする">✓ 確認済みにする</button></div>
     </div>
-    <div id="listhead"><span id="count" class="mono">—</span>
-      <span class="row"><button id="play-list" title="一覧の先頭からリール再生">▶ 連続再生</button></span></div>
-    <div id="list"></div>
+    <div id="tab-list" class="tabbody">
+      <div id="crumb" class="sub" style="padding:6px 12px 0"></div>
+      <div id="listhead"><span id="count" class="mono">—</span>
+        <span class="row"><button id="play-list" title="一覧の先頭からリール再生">▶ 連続再生</button></span></div>
+      <div id="list"></div>
+    </div>
+    <div id="lfoot"><span id="foot-count" class="mono">—</span>
+      <span class="row"><button id="foot-list">一覧を見る</button><button id="foot-play" title="先頭からリール再生">▶ 連続再生</button></span></div>
   </div>
 
   <!-- ======== center: video + controls -->
@@ -230,7 +248,7 @@
       <span id="save-status" class="status"></span>
     </div>
 
-    <h2>手動クリップ登録</h2>
+    <details id="d-manual"><summary>手動クリップ登録（未解析の動画にも）</summary>
     <label for="m-video">動画</label>
     <div class="row"><select id="m-video" style="flex:1"></select><button id="m-open" title="この動画を全編で開く">開く</button></div>
     <div class="grid2" style="margin-top:6px">
@@ -245,17 +263,19 @@
     <label for="m-label">ラベル</label><input id="m-label" type="text" placeholder="例：2015 日本OP SF クロスネット" />
     <div class="row" style="margin-top:6px"><button id="m-add">クリップを追加</button>
       <button id="m-del" title="選択中の手動クリップを削除" disabled>選択中の手動クリップを削除</button></div>
-
-    <h2>保存データ</h2>
-    <div class="row"><button id="exp">エクスポート</button><button id="imp">インポート</button>
+    </details>
+    <details><summary>保存データ（エクスポート／インポート）</summary>
+    <div class="row" style="margin-top:6px"><button id="exp">エクスポート</button><button id="imp">インポート</button>
       <input id="imp-file" type="file" accept="application/json,.json" hidden /></div>
-    <h2>キー操作</h2>
+    </details>
+    <details><summary>キー操作</summary>
     <div class="help">
       <kbd>Space</kbd> 再生/停止　<kbd>n</kbd>/<kbd>p</kbd> 次/前　<kbd>,</kbd>/<kbd>.</kbd> コマ戻し/送り<br />
       <kbd>i</kbd> インパクト　<kbd>u</kbd> 1 秒前　<kbd>0</kbd> 頭へ　<kbd>l</kbd> ループ　<kbd>a</kbd>/<kbd>b</kbd> A–B 点<br />
       <kbd>r</kbd> リール　<kbd>s</kbd> シャッフル　<kbd>m</kbd> 音声　<kbd>[</kbd>/<kbd>]</kbd> 速度　<kbd>1</kbd>〜<kbd>5</kbd> ★<br />
       <kbd>x</kbd> 「分類ミス」タグ（見ながら付けておくと分類の見直しに使えます）
     </div>
+    </details>
   </div>
 </div>
 
@@ -494,6 +514,14 @@ function renderList() {
   const shotN = S.filtered.filter((c) => c.kind === 'shot').length;
   const dur = S.filtered.reduce((s, c) => s + (c.end_sec - c.start_sec), 0);
   $('count').textContent = `${S.filtered.length} 件（ショット ${shotN}／ラリー ${S.filtered.length - shotN}）・${Math.floor(dur / 60)} 分 ${Math.round(dur % 60)} 秒`;
+  $('tab-n').textContent = `(${S.filtered.length})`;
+  const f = S.filter, d = f.kind === 'rally' ? 'rally' : 'shot';
+  const crumb = [f.player ? playerJA(f.player) : '全選手', f.match ? (S.videos[f.match]?.title || f.match) : null,
+    f.classes.size ? [...f.classes].map(classJA).join('・') : (f.kind === 'rally' ? '全ラリー' : '全ショット'),
+    ...Object.entries(f.facets).filter(([, v]) => v.size).map(([k, v]) => [...v].map((x) => facetJA(d, k, x)).join('／'))]
+    .filter(Boolean).join(' › ');
+  $('crumb').textContent = crumb;
+  $('foot-count').textContent = `${S.filtered.length} 件・${Math.floor(dur / 60)} 分 ${Math.round(dur % 60)} 秒`;
   const MAX = 3000;
   S.filtered.slice(0, MAX).forEach((c, i) => {
     const a = annOf(c.clip_id);
@@ -689,8 +717,17 @@ function renderPattern() {
     activePreset = null;
     togglePattern(false);
     applyFilter(false);
+    setTab('list');
     if (S.filtered.length) { S.pos = 0; playClip(S.filtered[S.order[0]]); }
   });
+}
+function setTab(t) {
+  S.tab = t;
+  document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === t));
+  $('tab-browse').style.display = t === 'browse' ? 'block' : 'none';
+  $('tab-list').style.display = t === 'list' ? 'flex' : 'none';
+  $('lfoot').style.display = t === 'browse' ? 'flex' : 'none';
+  if (t === 'list') markCurrentInList();
 }
 function togglePattern(show) {
   const el = $('pattern');
@@ -727,8 +764,9 @@ function renderInfo() {
   const c = S.cur;
   const al = $('avatar-links');
   if (!c) { $('info').textContent = S.free ? '全編表示（手動クリップ登録用）' : '未選択'; al.innerHTML = ''; renderCuration(); return; }
-  const rows = [];
-  const add = (k, v) => rows.push(`<tr><td>${esc(k)}</td><td>${v}</td></tr>`);
+  const rows = [], more = [];
+  const PRIMARY = new Set(['打者', 'コレクション', '切り口', '選手', '長さ', '区間', '種別', '打点']);
+  const add = (k, v) => (PRIMARY.has(k) ? rows : more).push(`<tr><td>${esc(k)}</td><td>${v}</td></tr>`);
   add('ID', `<span class="mono" style="font-size:11px">${esc(c.clip_id)}</span>`);
   add('試合', esc(c.match_id) + (S.videos[c.match_id]?.title ? `<br><span class="sub">${esc(S.videos[c.match_id].title)}</span>` : ''));
   add('区間', `<span class="mono">${fmt(c.start_sec, 2)}〜${fmt(c.end_sec, 2)} 秒（${fmt(c.end_sec - c.start_sec, 1)} 秒）</span>`);
@@ -736,7 +774,8 @@ function renderInfo() {
     const m = c.metrics || {}, x = c.context || {};
     add('打者', `${esc(playerJA(c.player_id))}（${c.player_side === 'near' ? '手前' : c.player_side === 'far' ? '奥' : '—'}）`);
     const changed = c.stroke_group_stage4 && c.stroke_group_stage4 !== c.stroke_group;
-    add('コレクション', `<b>${esc(groupJA(c.stroke_group))} › ${esc(classJA(classOf(c)))}</b>`);
+    const gl = groupJA(c.stroke_group), cl = classJA(classOf(c));
+    add('コレクション', `<b>${gl === cl ? esc(cl) : `${esc(gl)} › ${esc(cl)}`}</b>`);
     add('切り口', Object.keys(COLL().shot.facets).map((fa) => `${esc(COLL().shot.facets[fa].title)}: ${esc(facetJA('shot', fa, facetOf(c, fa)))}`).join('<br>'));
     add('分類の根拠', `<b>${esc(groupJA(c.stroke_group))}</b>` +
       `<br><span class="sub">Stage 4: ${esc(strokeJA(c.stroke_type))}（確信度 ${fmt(c.stroke_type_confidence, 2)}）${changed ? ' → 細分類で変更' : ''}</span>` +
@@ -767,7 +806,9 @@ function renderInfo() {
     if (c.stroke_group && c.stroke_group !== 'unknown') add('球種', esc(groupJA(c.stroke_group)));
     if (c.impact_sec != null) add('打点', `<span class="mono">${fmt(c.impact_sec, 2)} 秒</span>`);
   }
-  $('info').innerHTML = `<div style="font-weight:600;margin-bottom:4px">${esc(clipTitle(c))}</div><table class="meta">${rows.join('')}</table>`;
+  $('info').innerHTML = `<div style="font-weight:600;margin-bottom:4px">${esc(clipTitle(c))}</div><table class="meta">${rows.join('')}</table>` +
+    (more.length ? `<details id="d-info-more"${S.infoMoreOpen ? ' open' : ''}><summary>詳細（分類の根拠・Stage 4 の値）</summary><table class="meta">${more.join('')}</table></details>` : '');
+  const dm = $('d-info-more'); if (dm) dm.ontoggle = () => { S.infoMoreOpen = dm.open; };
   const ids = c.avatar_clip_id ? [c.avatar_clip_id] : (c.avatar_clip_ids || []);
   al.innerHTML = ids.length ? '<h2>3D アバター</h2>' + ids.map((id) => {
     const p = id.startsWith('LD_') ? 'lin_dan' : id.startsWith('WSX') ? 'wang_shixian' : (c.player_id || '');
@@ -1146,6 +1187,9 @@ function wire() {
   $('f-reset').onclick = () => resetFilter();
   $('list').onclick = (e) => { const it = e.target.closest('.item'); if (it && it.dataset.i) playAt(+it.dataset.i); };
   $('play-list').onclick = () => { if (S.filtered.length) { S.pos = 0; playClip(S.filtered[S.order[0]]); } };
+  $('foot-play').onclick = () => { setTab('list'); $('play-list').click(); };
+  $('foot-list').onclick = () => setTab('list');
+  document.querySelectorAll('#tabs button').forEach((b) => b.onclick = () => setTab(b.dataset.tab));
   $('speeds').replaceChildren(...SPEEDS.map((s) => {
     const b = document.createElement('button'); b.textContent = `${s}x`; b.dataset.s = s; b.onclick = () => setRate(s); return b;
   }));
@@ -1254,7 +1298,8 @@ async function init() {
   renderInfo(); renderManual(); syncButtons();
   const want = params.get('clip');
   const i = want ? S.filtered.findIndex((c) => c.clip_id === want) : -1;
-  if (i >= 0) { S.pos = S.order.indexOf(i); playClip(S.filtered[i], { autoplay: false }); }
+  setTab('browse');
+  if (i >= 0) { S.pos = S.order.indexOf(i); setTab('list'); playClip(S.filtered[i], { autoplay: false }); }
   else $('msg').textContent = `${S.clips.length} クリップ（ショット ${S.clips.filter((c) => c.kind === 'shot').length}／ラリー ${S.clips.filter((c) => c.kind === 'rally').length}）\n左のコレクションか一覧から選んでください`;
   requestAnimationFrame(tick);
 }
