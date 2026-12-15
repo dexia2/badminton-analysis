@@ -323,10 +323,10 @@ function speedKmh(c) {
   if (c.kind === 'shot') return c.metrics?.init_speed_kmh ?? null;
   return c.rally?.max_speed_mps != null ? c.rally.max_speed_mps * 3.6 : null;
 }
-function rallyShots(c) { return c.kind === 'rally' ? (c.rally?.n_shots ?? 0) : (c.context?.rally_shots ?? 0); }
+function rallyShots(c) { return c.kind === 'rally' ? (c.rally?.est_shots ?? c.rally?.n_shots ?? 0) : (c.context?.rally_shots ?? 0); }
 function clipTitle(c) {
   if (c.source === 'manual') return `${c.label || '手動クリップ'}`;
-  if (c.kind === 'rally') return `ラリー ${c.rally_id}（${c.rally?.n_shots ?? 0} 打・${fmt(c.rally?.duration_sec, 1)} 秒）`;
+  if (c.kind === 'rally') return `ラリー ${c.rally_id}（${fmt(c.rally?.duration_sec, 1)} 秒・約 ${rallyShots(c)} 打）`;
   return `${playerJA(c.player_id)} ${classJA(classOf(c))}`;
 }
 function clipSub(c) {
@@ -754,7 +754,7 @@ function renderInfo() {
     const r = c.rally || {};
     add('コレクション', `<b>${esc(classJA(classOf(c)))}</b>・${esc(facetJA('rally', 'best', facetOf(c, 'best')))}・最後: ${esc(facetJA('rally', 'finish', facetOf(c, 'finish')))}`);
     add('選手', (c.players || []).map(playerJA).map(esc).join(' vs '));
-    add('打数・長さ', `${r.n_shots} 打・${fmt(r.duration_sec, 1)} 秒`);
+    add('長さ', `${fmt(r.duration_sec, 1)} 秒・推定 約 ${r.est_shots ?? r.n_shots} 打 <span class="sub">（Stage 4 が検出した打球 ${r.n_shots}）</span>`);
     add('球種内訳', Object.entries(r.shots_by_group || {}).sort((a, b) => b[1] - a[1]).map(([g, n]) => `${esc(groupJA(g))} ${n}`).join('・') || '—');
     add('最高速', `<span class="mono">${fmt(r.max_speed_mps != null ? r.max_speed_mps * 3.6 : null, 0)} km/h</span>`);
     add('ハイライト', `${fmt(r.highlight_score, 1)} 点（試合内 ${r.highlight_rank} 位${r.is_best ? '・ベストラリー' : ''}）`);

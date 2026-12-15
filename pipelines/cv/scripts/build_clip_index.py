@@ -82,12 +82,14 @@ STROKE_CLASSES = [  # (class, group, label) in display order
     ("short_serve", "serve", "ショートサーブ"), ("long_serve", "serve", "ロングサーブ"),
     ("jump_smash", "smash", "ジャンピングスマッシュ"), ("smash", "smash", "スマッシュ（ジャンプなし）"),
     ("cut_drop", "cut_drop", "カット／ドロップ"),
-    ("high_clear", "clear", "ハイクリア"), ("attack_clear", "clear", "アタッククリア（低く速い）"),
+    # one clear class: in these finals clears form a single tempo population (next shot 0.7-1.6 s), so any
+    # high / attacking split by the (noisy) apex estimate was arbitrary
+    ("clear", "clear", "クリア"),
     ("hairpin", "net", "ヘアピン（ネット前の柔らかい球）"), ("net_kill", "net", "ネット前の押し込み（下向き）"),
     ("block", "block", "ショートレシーブ／ブロック"),
     ("net_lift", "lob", "ネット前からのロブ"), ("defensive_lob", "lob", "強打を高く返すロブ"),
     ("lob_other", "lob", "その他のロブ（中盤から）"),
-    ("drive", "drive", "ドライブ"), ("push", "push", "プッシュ"),
+    ("drive", "drive", "ドライブ"),
     ("unknown", "unknown", "不明"),
 ]
 STROKE_CLASS_LABELS = {k: ja for k, _, ja in STROKE_CLASSES}
@@ -103,13 +105,17 @@ FACETS = {  # facet -> (title, [(value, label)]) ; values are exhaustive and mut
     "incoming": ("受けた球", [("none", "なし（1 打目）"), ("serve", "サーブ"), ("smash", "スマッシュ"),
                                ("cut_drop", "カット／ドロップ"), ("clear", "クリア"), ("lob", "ロブ"),
                                ("net", "ヘアピン／ネット"), ("block", "ショートレシーブ"), ("drive", "ドライブ"),
-                               ("push", "プッシュ"), ("unknown", "不明")]),
+                               ("unknown", "不明")]),
 }
-RALLY_CLASSES = [("short", "短いラリー（4 打以下）"), ("medium", "中くらい（5〜10 打）"), ("long", "長いラリー（11 打以上）")]
+# Rally length by duration: Stage 4 misses many hits inside long rallies (e.g. 2 detected in an 18 s rally),
+# so the detected shot count under-states length. ~1 shot per second, rally window starts near the serve.
+RALLY_SHORT_SEC, RALLY_LONG_SEC = 5.0, 11.0
+RALLY_CLASSES = [("short", "短いラリー（5 秒以下・約 4 打まで）"), ("medium", "中くらい（5〜11 秒・約 5〜10 打）"),
+                 ("long", "長いラリー（11 秒超・約 11 打以上）")]
 RALLY_FACETS = {
     "best": ("ハイライト", [("best", "ベストラリー（上位）"), ("other", "その他")]),
     "finish": ("最後の一打", [(g, GROUP_LABELS.get(g, g)) for g in
-                              ("smash", "cut_drop", "clear", "lob", "net", "block", "drive", "push", "serve", "unknown")]),
+                              ("smash", "cut_drop", "clear", "lob", "net", "block", "drive", "serve", "unknown")]),
 }
 # Racket hand (court x grows to the image right; the near player faces away from the camera).
 HANDEDNESS = {"lin_dan": "left", "lee_chong_wei": "right", "wang_shixian": "right", "li_xuerui": "right"}
@@ -128,8 +134,6 @@ def stroke_class(g: str, st: str, jump: bool, m: dict, incoming_group: str | Non
         return "long_serve" if (ld is not None and ld >= 3.6) or (m.get("apex_height_m") or 0) >= 3.0 else "short_serve"
     if g == "smash":
         return "jump_smash" if jump else "smash"
-    if g == "clear":
-        return "high_clear" if (m.get("apex_height_m") or 0) >= 3.8 else "attack_clear"
     if g == "net":
         ang = m.get("launch_angle_deg")
         return "net_kill" if ang is not None and ang <= -5 else "hairpin"
@@ -196,6 +200,10 @@ REFINE = {
     "opp_back_m": 0.4,            # opponent moves this much further from the net within 0.9 s -> a long ball
     "opp_fwd_m": 0.3,             # a block / short receive must pull the opponent at least this much forward
     "rear_m": 4.5,                # overhead contact this far back is a cut / drop even after a fast shot
+    "clear_min_angle_deg": 3.0,   # a Stage 4 "clear" launched flatter than this is not a clear ...
+    "flat_smash_angle_deg": -2.0, # ... it is a smash when this steep (or steeper) and fast,
+    "flat_smash_kmh": 250.0,      #     otherwise an overhead drive
+    "overhead_attack_max_angle_deg": 6.0,  # overhead reply to a high ball, launched flatter than this -> attack
 }
 HARD_FROM = ("drive", "push", "unknown")  # flat shots that count as "hard" when fast (plus smashes)
 SERVES = ("short_service", "long_service")
@@ -273,7 +281,45 @@ def opponent_retreat(track: dict | None, opp_side: str | None, impact_frame: int
     return round(med([abs(p[1]) for p in good[-k:]]) - med([abs(p[1]) for p in good[:k]]), 3)
 
 
+HIGH_IN = ("lob", "clear", "long_service")      # a high ball arriving from above -> answered overhead
+FLAT_IN = ("drive", "push", "smash")            # a flat / downward ball -> answered with a drive or block
+
+
 def refine_group(rec: dict, incoming: dict, motion_m: float | None = None,
+                 opp_back_m: float | None = None) -> tuple[str, str]:
+    """Stroke group + reason (see ``_refine_core``), then three consistency passes:
+    Stage 4 "push" (any low flat ball) is not a badminton push -> drive / net / lob;
+    a flat overhead reply to a high ball is an overhead attack (cut / drop, or smash), not a drive;
+    a "cut" that answers a flat drive from mid court is a drive exchange."""
+    g, reason = _refine_core(rec, incoming, motion_m, opp_back_m)
+    ph = rec.get("shuttle_physics_3d") or {}
+    hit, land = ph.get("hit_pos_3d"), ph.get("landing_pos_3d")
+    com = (rec.get("player_kinematics_3d") or {}).get("com_pos_3d")
+    ang, sp = ph.get("launch_angle_deg"), _speed_kmh(rec)
+    hz = float(hit[2]) if hit else None
+    pd = abs(float(com[1])) if com else None
+    ld = abs(float(land[1])) if land else None
+    inc = incoming.get("stroke_type")
+    if g == "push":
+        rising = ang is not None and float(ang) >= REFINE["lob_angle_deg"]
+        long_ = (opp_back_m >= REFINE["opp_back_m"]) if opp_back_m is not None else (ld is not None and ld >= 4.0)
+        short = (opp_back_m <= -REFINE["opp_fwd_m"]) if opp_back_m is not None else (ld is not None and ld < REFINE["short_landing_m"])
+        if rising and long_:
+            return "lob", "low_lift"
+        if rising and short:
+            return "net", "soft_short_return"
+        return "drive", "low_drive"
+    if (g == "drive" and hz is not None and hz >= REFINE["overhead_m"] and ang is not None
+            and float(ang) < REFINE["overhead_attack_max_angle_deg"] and inc in HIGH_IN):
+        if float(ang) <= REFINE["flat_smash_angle_deg"] and sp is not None and sp >= REFINE["flat_smash_kmh"]:
+            return "smash", "overhead_flat_smash"
+        return "cut_drop", "overhead_vs_high_ball"
+    if g == "cut_drop" and inc in FLAT_IN and inc != "smash" and pd is not None and pd < REFINE["rear_m"]:
+        return "drive", "head_high_intercept"
+    return g, reason
+
+
+def _refine_core(rec: dict, incoming: dict, motion_m: float | None = None,
                  opp_back_m: float | None = None) -> tuple[str, str]:
     """Return (stroke_group, reason). Splits short returns into cut_drop / net / block, and pulls out
     lobs and serves Stage 4 missed. ``motion_m``: hitter's movement just before contact (first shots);
@@ -301,6 +347,12 @@ def refine_group(rec: dict, incoming: dict, motion_m: float | None = None,
                                                   and sp < REFINE["soft_speed_kmh"])
     if st == "clear" and pd < REFINE["player_at_net_m"]:
         return "lob", "clear_at_net"  # nobody plays an overhead clear from the net: a lift with a high contact estimate
+    ang_c, sp_c = ph.get("launch_angle_deg"), _speed_kmh(rec)
+    if st == "clear" and ang_c is not None and float(ang_c) < REFINE["clear_min_angle_deg"]:
+        # Stage 4 calls anything from >=1.9 m that lands >=4.3 m deep a clear; a flat/downward one is a drive
+        if float(ang_c) <= REFINE["flat_smash_angle_deg"] and sp_c is not None and sp_c >= REFINE["flat_smash_kmh"]:
+            return "smash", "flat_clear_smash"
+        return "drive", "flat_clear"
     if not cand:
         return base, "stage4"
     apex, flight = ph.get("apex_height_m"), ph.get("flight_duration_ms")
@@ -350,6 +402,13 @@ REFINE_REASONS = {
     "soft_short_return": "強打ではない球への短い返球",
     "high_lift": "高く（頂点 {lob_apex_m} m 以上）長く（{lob_flight_ms:.0f} ms 以上）上がる球 → ロブ／クリア",
     "net_lift": "ネット前からの球だが、直後に相手が {opp_back_m} m 以上下がった → ロブ（ネット前からの持ち上げ）",
+    "flat_clear": "Stage 4 はクリアだが、打ち出しが平ら〜下向き（{clear_min_angle_deg:.0f}° 未満）で上がらない → 高い打点からのドライブ",
+    "flat_clear_smash": "Stage 4 はクリアだが、下向き（{flat_smash_angle_deg:.0f}° 以下）で速い（{flat_smash_kmh:.0f} km/h 以上） → スマッシュ",
+    "low_lift": "低い打点から上向きで、相手が下がった → ロブ（Stage 4 の「プッシュ」は低い平らな球の総称で、ネット前のプッシュではない）",
+    "low_drive": "低い打点からの平らな球 → ドライブ（Stage 4 の「プッシュ」）",
+    "overhead_vs_high_ball": "高い球（ロブ・クリア）を頭上から平ら〜下向きに打った → カット／ドロップ（攻撃球）",
+    "overhead_flat_smash": "高い球を頭上から下向きに速く（{flat_smash_kmh:.0f} km/h 以上）打った → スマッシュ",
+    "head_high_intercept": "相手のドライブを中盤で頭の高さで返した → ドライブの打ち合い",
     "clear_at_net": "Stage 4 はクリアだが打者がネット際（{player_at_net_m} m 未満） → ネット前からのロブ",
     "long_return": "強打への返球だが、直後に相手が {opp_back_m} m 以上下がった（または落下点が深い） → 長い返球",
     "flat_exchange": "強打への返球だが、相手が前に出ていない（{opp_fwd_m} m 未満） → ドライブの打ち合い",
@@ -653,8 +712,9 @@ def build_match(work: Path, root: Path, match_id: str, args, focus: set[str]) ->
             c["rally"]["highlight_rank"] = j + 1
             c["rally"]["is_best"] = j < cut
     for c in rally_clips:
-        ns = c["rally"]["n_shots"]
-        c["rally_class"] = "short" if ns <= 4 else "medium" if ns <= 10 else "long"
+        dur = c["rally"]["duration_sec"] or 0.0
+        c["rally_class"] = "short" if dur <= RALLY_SHORT_SEC else "medium" if dur <= RALLY_LONG_SEC else "long"
+        c["rally"]["est_shots"] = max(c["rally"]["n_shots"], round(max(0.0, dur - 1.5) / 0.97) + 1)
         seq = by_rally.get(c["rally_id"], [])
         last_g = refined.get((c["rally_id"], int(seq[-1].get("ball_round") or 0))) if seq else None
         c["facets"] = {"best": "best" if c["rally"].get("is_best") else "other",
@@ -976,6 +1036,17 @@ def self_test() -> int:
         "overhead from the rear after a fast clear -> cut_drop": (refine_group(mk("drop", -6.2, -5.5, 2.2, 2.4, 72, 4),
             incoming_info(mk("clear", 5, 5, 2.4, -6, 300, 5)), None, -1.5)[0], "cut_drop"),
         "hairpin-ish net ball that sends the opponent back -> lob": (refine_group(mk("net_shot", -2.0, -1.0, 1.0, 1.2, 25, 30), lob_in, None, 0.8)[0], "lob"),
+        "flat 'clear' answering a drive -> drive": (refine_group(mk("clear", -5.0, -4.8, 2.2, 4.6, 190, -1.5), drive_in)[0], "drive"),
+        "flat 'clear' answering a lob -> cut_drop": (refine_group(mk("clear", -5.0, -4.8, 2.2, 4.6, 190, -1.5), lob_in)[0], "cut_drop"),
+        "fast downward clear -> smash": (refine_group(mk("clear", -5.8, -5.5, 2.3, 4.8, 330, -4.9), lob_in)[0], "smash"),
+        "rising attack clear stays clear": (refine_group(mk("clear", -5.5, -5.2, 2.5, 6.9, 170, 11), lob_in)[0], "clear"),
+        "low flat push -> drive": (refine_group(mk("push", -5.0, -4.6, 0.8, 3.5, 120, 4), drive_in, None, 0.0)[0], "drive"),
+        "low rising push, opponent back -> lob": (refine_group(mk("push", -5.0, -4.6, 0.9, 5.9, 40, 31), lob_in, None, 1.0)[0], "lob"),
+        "flat overhead reply to a lob -> cut_drop": (refine_group(mk("drive", -6.0, -5.7, 2.1, 3.5, 110, 3), lob_in)[0], "cut_drop"),
+        "fast downward overhead reply to a lob -> smash": (refine_group(mk("drive", -7.4, -7.0, 2.0, 3.5, 280, -4.7), lob_in)[0], "smash"),
+        "head-high reply to a drive stays drive": (refine_group(mk("drive", -4.0, -3.8, 2.0, 3.9, 160, -1), drive_in, None, -0.5)[0], "drive"),
+        "mid-court 'cut' answering a drive -> drive": (refine_group(mk("drop", -4.0, -3.5, 2.1, 2.5, 90, 1),
+            incoming_info(mk("drive", 4, 4, 1.5, -4, 120, 5)), None, -1.0)[0], "drive"),
         "clear from the net -> lob": (refine_group(mk("clear", -2.2, -1.5, 2.0, 6.0, 80, 30), lob_in)[0], "lob"),
         "lob untouched": (refine_group(mk("lob", -1.5, -1.0, 1.0, 6.0, 90, 35), smash_in)[0], "lob"),
         "serve is not a hard incoming shot": (serve_in["is_hard"], False),
@@ -1008,7 +1079,8 @@ def self_test() -> int:
     checks["MECE: rally classes and facets"] = all(
         c["rally_class"] in dict(RALLY_CLASSES) and all(c["facets"][f] in dict(RALLY_FACETS[f][1]) for f in RALLY_FACETS)
         for c in idx["clips"] if c["kind"] == "rally")
-    checks["MECE: every group has a class"] = {g for _, g, _ in STROKE_CLASSES} >= set(GROUP_LABELS)
+    checks["MECE: every group has a class"] = {g for _, g, _ in STROKE_CLASSES} >= set(GROUP_LABELS) - {"push"}
+    checks["no push group left (Stage 4 push is redistributed)"] = all(c["stroke_group"] != "push" for c in st_shots)
     checks["facet: fore/back by handedness and side"] = (
         shot_facets({"player_id": "lin_dan", "player_side": "near", "player_kinematics_3d": {"com_pos_3d": [0, -3, 1]}},
                     {"hit_pos_3d": [-0.6, -2.5, 1.2], "landing_pos_3d": [-0.5, 3, 0]},
