@@ -56,7 +56,7 @@ def now_iso() -> str:
 
 
 def empty_annotations() -> dict:
-    return {"schema_version": ANNOT_SCHEMA, "updated_at": None, "clips": {}, "manual_clips": []}
+    return {"schema_version": ANNOT_SCHEMA, "updated_at": None, "clips": {}, "manual_clips": [], "reviewed": {}}
 
 
 def _rel_ok(p) -> bool:
@@ -125,6 +125,13 @@ def validate_annotations(doc) -> tuple[dict | None, str | None]:
         if not ent.get("match_id"):
             return None, f"{cid}: match_id missing"
         out["manual_clips"].append(ent)
+    reviewed = doc.get("reviewed", {})
+    if not isinstance(reviewed, dict) or len(reviewed) > 20000:
+        return None, "reviewed must be an object with at most 20000 entries"
+    for k, v in reviewed.items():
+        if not isinstance(k, str) or not 0 < len(k) <= 600 or not isinstance(v, str) or len(v) > 40:
+            return None, "reviewed entries must be short strings"
+        out["reviewed"][k] = v
     return out, None
 
 
@@ -489,6 +496,13 @@ def self_test() -> int:
             bad2 = json.dumps({"clips": {"a": {"rating": 9}}}).encode()
             s, _, _ = req("POST", "/api/annotations", {"Content-Type": "application/json"}, bad2)
             results["422 rating out of range"] = s == 422
+            rv = json.dumps({"clips": {}, "reviewed": {'{"k":"shot","c":["cut_drop"]}': "2026-12-15T00:00:00Z"}}).encode()
+            s, _, _ = req("POST", "/api/annotations", {"Content-Type": "application/json"}, rv)
+            s2, _, b = req("GET", "/api/annotations")
+            results["reviewed collections round-trip"] = s == 200 and list(json.loads(b)["reviewed"]) == ['{"k":"shot","c":["cut_drop"]}']
+            bad3 = json.dumps({"reviewed": {"k": 5}}).encode()
+            s, _, _ = req("POST", "/api/annotations", {"Content-Type": "application/json"}, bad3)
+            results["422 bad reviewed entry"] = s == 422
             before = sorted(p.name for p in base.rglob("*"))
             writes = []
             for m, p in (("POST", "/work/x.json"), ("POST", "/api/annotations/../../x"), ("PUT", "/work/v.mp4"),

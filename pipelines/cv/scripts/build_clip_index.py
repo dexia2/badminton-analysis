@@ -76,6 +76,96 @@ STROKE_LABELS = {
     "net_shot": "ネットショット", "push": "プッシュ", "drive": "ドライブ",
     "short_service": "ショートサーブ", "long_service": "ロングサーブ", "unknown": "不明",
 }
+# ---- MECE collections: every shot has exactly one stroke_class (sub-type of its stroke_group), and
+# every facet below assigns every shot exactly one value (including "unknown" when data is missing).
+STROKE_CLASSES = [  # (class, group, label) in display order
+    ("short_serve", "serve", "ショートサーブ"), ("long_serve", "serve", "ロングサーブ"),
+    ("jump_smash", "smash", "ジャンピングスマッシュ"), ("smash", "smash", "スマッシュ（ジャンプなし）"),
+    ("cut_drop", "cut_drop", "カット／ドロップ"),
+    ("high_clear", "clear", "ハイクリア"), ("attack_clear", "clear", "アタッククリア（低く速い）"),
+    ("hairpin", "net", "ヘアピン（ネット前の柔らかい球）"), ("net_kill", "net", "ネット前の押し込み（下向き）"),
+    ("block", "block", "ショートレシーブ／ブロック"),
+    ("net_lift", "lob", "ネット前からのロブ"), ("defensive_lob", "lob", "強打を高く返すロブ"),
+    ("lob_other", "lob", "その他のロブ（中盤から）"),
+    ("drive", "drive", "ドライブ"), ("push", "push", "プッシュ"),
+    ("unknown", "unknown", "不明"),
+]
+STROKE_CLASS_LABELS = {k: ja for k, _, ja in STROKE_CLASSES}
+FACETS = {  # facet -> (title, [(value, label)]) ; values are exhaustive and mutually exclusive
+    "zone": ("打者の位置", [("front", "前衛（ネットから 3 m 未満）"), ("mid", "中盤（3〜4.5 m）"),
+                            ("rear", "後衛（4.5 m 以上）"), ("unknown", "不明")]),
+    "contact": ("打点の高さ", [("high", "高い（1.9 m 以上）"), ("mid", "中（1.0〜1.9 m）"),
+                              ("low", "低い（1.0 m 未満）"), ("unknown", "不明")]),
+    "side": ("打った側", [("fore", "フォア側"), ("back", "バック側（ラウンド含む）"), ("body", "体の正面"), ("unknown", "不明")]),
+    "course": ("コース", [("straight", "ストレート"), ("center", "中間"), ("cross", "クロス"), ("unknown", "不明")]),
+    "phase": ("ラリー内の局面", [("first", "1 打目"), ("second", "2 打目（レシーブ）"), ("rally", "ラリー中"),
+                                 ("last", "最後の一打")]),
+    "incoming": ("受けた球", [("none", "なし（1 打目）"), ("serve", "サーブ"), ("smash", "スマッシュ"),
+                               ("cut_drop", "カット／ドロップ"), ("clear", "クリア"), ("lob", "ロブ"),
+                               ("net", "ヘアピン／ネット"), ("block", "ショートレシーブ"), ("drive", "ドライブ"),
+                               ("push", "プッシュ"), ("unknown", "不明")]),
+}
+RALLY_CLASSES = [("short", "短いラリー（4 打以下）"), ("medium", "中くらい（5〜10 打）"), ("long", "長いラリー（11 打以上）")]
+RALLY_FACETS = {
+    "best": ("ハイライト", [("best", "ベストラリー（上位）"), ("other", "その他")]),
+    "finish": ("最後の一打", [(g, GROUP_LABELS.get(g, g)) for g in
+                              ("smash", "cut_drop", "clear", "lob", "net", "block", "drive", "push", "serve", "unknown")]),
+}
+# Racket hand (court x grows to the image right; the near player faces away from the camera).
+HANDEDNESS = {"lin_dan": "left", "lee_chong_wei": "right", "wang_shixian": "right", "li_xuerui": "right"}
+SIDE_MARGIN_M = 0.25      # contact this far to one side of the body counts as fore / back side
+COURSE_STRAIGHT_M = 0.9   # lateral travel below this -> straight
+COURSE_CROSS_M = 1.5      # crossing the centre line with at least this lateral travel -> cross
+
+
+def stroke_class(g: str, st: str, jump: bool, m: dict, incoming_group: str | None, reason: str) -> str:
+    if g == "serve":
+        if st == "long_service":
+            return "long_serve"
+        if st == "short_service":
+            return "short_serve"
+        ld = m.get("landing_net_dist_m")
+        return "long_serve" if (ld is not None and ld >= 3.6) or (m.get("apex_height_m") or 0) >= 3.0 else "short_serve"
+    if g == "smash":
+        return "jump_smash" if jump else "smash"
+    if g == "clear":
+        return "high_clear" if (m.get("apex_height_m") or 0) >= 3.8 else "attack_clear"
+    if g == "net":
+        ang = m.get("launch_angle_deg")
+        return "net_kill" if ang is not None and ang <= -5 else "hairpin"
+    if g == "lob":
+        pd = m.get("player_net_dist_m")
+        if reason == "net_lift" or (pd is not None and pd < REFINE["player_at_net_m"]):
+            return "net_lift"
+        if incoming_group in ("smash", "drive", "push") or reason == "long_return":
+            return "defensive_lob"
+        return "lob_other"
+    return g if g in STROKE_CLASS_LABELS else "unknown"
+
+
+def shot_facets(rec: dict, m: dict, ctx: dict, incoming_group: str | None) -> dict:
+    pd, hz = m.get("player_net_dist_m"), m.get("hit_height_m")
+    zone = ("unknown" if pd is None else "front" if pd < REFINE["player_at_net_m"] else
+            "mid" if pd < REFINE["rear_m"] else "rear")
+    contact = "unknown" if hz is None else "high" if hz >= 1.9 else "mid" if hz >= 1.0 else "low"
+    side = "unknown"
+    com = (rec.get("player_kinematics_3d") or {}).get("com_pos_3d")
+    hit, land = m.get("hit_pos_3d"), m.get("landing_pos_3d")
+    hand = HANDEDNESS.get(rec.get("player_id"))
+    if com and hit and hand and rec.get("player_side") in ("near", "far"):
+        off = (hit[0] - com[0]) * (1 if rec["player_side"] == "near" else -1) * (1 if hand == "right" else -1)
+        side = "fore" if off >= SIDE_MARGIN_M else "back" if off <= -SIDE_MARGIN_M else "body"
+    course = "unknown"
+    if hit and land:
+        dx = land[0] - hit[0]
+        course = ("straight" if abs(dx) < COURSE_STRAIGHT_M else
+                  "cross" if hit[0] * land[0] < 0 and abs(dx) >= COURSE_CROSS_M else "center")
+    phase = ("first" if ctx["shot_index"] == 1 else "second" if ctx["shot_index"] == 2 else
+             "last" if ctx["is_rally_last"] else "rally")
+    inc = incoming_group if incoming_group in dict(FACETS["incoming"][1]) else ("none" if incoming_group is None else "unknown")
+    return {"zone": zone, "contact": contact, "side": side, "course": course, "phase": phase, "incoming": inc}
+
+
 PLAYER_LABELS = {
     "lin_dan": "林丹", "lee_chong_wei": "李宗偉", "wang_shixian": "王適嫻", "li_xuerui": "李雪芮",
 }
@@ -209,6 +299,8 @@ def refine_group(rec: dict, incoming: dict, motion_m: float | None = None,
     short = ld < REFINE["short_landing_m"]
     cand = st in ("drop", "net_shot", "push") or (st in ("drive", "unknown") and short and sp is not None
                                                   and sp < REFINE["soft_speed_kmh"])
+    if st == "clear" and pd < REFINE["player_at_net_m"]:
+        return "lob", "clear_at_net"  # nobody plays an overhead clear from the net: a lift with a high contact estimate
     if not cand:
         return base, "stage4"
     apex, flight = ph.get("apex_height_m"), ph.get("flight_duration_ms")
@@ -258,6 +350,7 @@ REFINE_REASONS = {
     "soft_short_return": "強打ではない球への短い返球",
     "high_lift": "高く（頂点 {lob_apex_m} m 以上）長く（{lob_flight_ms:.0f} ms 以上）上がる球 → ロブ／クリア",
     "net_lift": "ネット前からの球だが、直後に相手が {opp_back_m} m 以上下がった → ロブ（ネット前からの持ち上げ）",
+    "clear_at_net": "Stage 4 はクリアだが打者がネット際（{player_at_net_m} m 未満） → ネット前からのロブ",
     "long_return": "強打への返球だが、直後に相手が {opp_back_m} m 以上下がった（または落下点が深い） → 長い返球",
     "flat_exchange": "強打への返球だが、相手が前に出ていない（{opp_fwd_m} m 未満） → ドライブの打ち合い",
     "missed_serve": "ラリー最初の球で、打つ前 0.6 秒ほぼ静止（{serve_still_m} m 未満）・低い打点（{serve_contact_m} m 以下）・上向き → サーブ",
@@ -441,6 +534,17 @@ def build_match(work: Path, root: Path, match_id: str, args, focus: set[str]) ->
             landp = (s.get("shuttle_physics_3d") or {}).get("landing_pos_3d")
             jump = bool((s.get("player_kinematics_3d") or {}).get("is_jump_stroke"))
             qa = s.get("qa_flags") or {}
+            metrics = {**shot_metrics(s),
+                       "player_net_dist_m": _num(abs(com[1]), 2) if com else None,
+                       "hit_net_dist_m": _num(abs(hitp[1]), 2) if hitp else None,
+                       "landing_net_dist_m": _num(abs(landp[1]), 2) if landp else None}
+            context = {"shot_index": i + 1, "rally_shots": n, "is_rally_first": i == 0, "is_rally_last": i + 1 == n,
+                       "prev_stroke_type": prev_s.get("stroke_type") if prev_s else None,
+                       "next_stroke_type": next_s.get("stroke_type") if next_s else None}
+            inc_group = refined.get((rid, br - 1)) if prev_adj else None
+            if prev_adj is None and i > 0:
+                inc_group = "unknown"
+            sclass = stroke_class(g, st, jump, metrics, inc_group, reason)
             clips.append({
                 "clip_id": f"{match_id}_s{s.get('set_id')}_r{rid:03d}_b{br:02d}",
                 "kind": "shot",
@@ -464,22 +568,15 @@ def build_match(work: Path, root: Path, match_id: str, args, focus: set[str]) ->
                 "stroke_group_ja": GROUP_LABELS.get(g, g),
                 "stroke_group_stage4": stroke_group(st),
                 "refine_reason": reason,
+                "stroke_class": sclass,
+                "stroke_class_ja": STROKE_CLASS_LABELS[sclass],
+                "facets": shot_facets(s, metrics, context, inc_group),
                 "is_jump_smash": g == "smash" and jump,
-                "metrics": {**shot_metrics(s),
-                            "player_net_dist_m": _num(abs(com[1]), 2) if com else None,
-                            "hit_net_dist_m": _num(abs(hitp[1]), 2) if hitp else None,
-                            "landing_net_dist_m": _num(abs(landp[1]), 2) if landp else None},
-                "incoming": incoming,
+                "metrics": metrics,
+                "incoming": {**incoming, "group": inc_group},
                 "pre_contact_motion_m": motion,
                 "opponent_retreat_m": opp_back,
-                "context": {
-                    "shot_index": i + 1,
-                    "rally_shots": n,
-                    "is_rally_first": i == 0,
-                    "is_rally_last": i + 1 == n,
-                    "prev_stroke_type": prev_s.get("stroke_type") if prev_s else None,
-                    "next_stroke_type": next_s.get("stroke_type") if next_s else None,
-                },
+                "context": context,
                 "qa": {"review_status": qa.get("review_status"), "anomaly_score": _num(qa.get("anomaly_score"), 4),
                        "flags": qa.get("flags") or []},
                 "avatar_clip_id": link.get("avatar_clip_id"),
@@ -555,6 +652,13 @@ def build_match(work: Path, root: Path, match_id: str, args, focus: set[str]) ->
         for j, c in enumerate(top):
             c["rally"]["highlight_rank"] = j + 1
             c["rally"]["is_best"] = j < cut
+    for c in rally_clips:
+        ns = c["rally"]["n_shots"]
+        c["rally_class"] = "short" if ns <= 4 else "medium" if ns <= 10 else "long"
+        seq = by_rally.get(c["rally_id"], [])
+        last_g = refined.get((c["rally_id"], int(seq[-1].get("ball_round") or 0))) if seq else None
+        c["facets"] = {"best": "best" if c["rally"].get("is_best") else "other",
+                       "finish": last_g if last_g in dict(RALLY_FACETS["finish"][1]) else "unknown"}
     clips.extend(rally_clips)
 
     match_info = {
@@ -587,7 +691,16 @@ def build_index(work: Path, root: Path, args) -> dict:
                    "clamp_to_rally": args.clamp_to_rally, "best_fraction": args.best_fraction,
                    "stage4_subdir": args.stage4_subdir, "refine": args.refine,
                    "refine_thresholds": REFINE if args.refine else None},
+        "collections": {
+            "shot": {"classes": [{"key": k, "group": g, "label": ja} for k, g, ja in STROKE_CLASSES],
+                     "facets": {f: {"title": t, "values": [{"key": k, "label": ja} for k, ja in v]}
+                                for f, (t, v) in FACETS.items()}},
+            "rally": {"classes": [{"key": k, "group": "rally", "label": ja} for k, ja in RALLY_CLASSES],
+                      "facets": {f: {"title": t, "values": [{"key": k, "label": ja} for k, ja in v]}
+                                 for f, (t, v) in RALLY_FACETS.items()}},
+        },
         "labels": {"stroke_group": GROUP_LABELS, "stroke_type": STROKE_LABELS, "player": PLAYER_LABELS,
+                   "stroke_class": STROKE_CLASS_LABELS,
                    "refine_reason": {k: v.format(**REFINE) for k, v in REFINE_REASONS.items()}},
         "matches": {},
         "videos": {},
@@ -863,6 +976,7 @@ def self_test() -> int:
         "overhead from the rear after a fast clear -> cut_drop": (refine_group(mk("drop", -6.2, -5.5, 2.2, 2.4, 72, 4),
             incoming_info(mk("clear", 5, 5, 2.4, -6, 300, 5)), None, -1.5)[0], "cut_drop"),
         "hairpin-ish net ball that sends the opponent back -> lob": (refine_group(mk("net_shot", -2.0, -1.0, 1.0, 1.2, 25, 30), lob_in, None, 0.8)[0], "lob"),
+        "clear from the net -> lob": (refine_group(mk("clear", -2.2, -1.5, 2.0, 6.0, 80, 30), lob_in)[0], "lob"),
         "lob untouched": (refine_group(mk("lob", -1.5, -1.0, 1.0, 6.0, 90, 35), smash_in)[0], "lob"),
         "serve is not a hard incoming shot": (serve_in["is_hard"], False),
         "high long net lift -> lob": (refine_group({**mk("drop", -2.0, -1.5, 2.4, 1.2, 40, 62),
@@ -885,6 +999,24 @@ def self_test() -> int:
     }
     for name, (got, want) in cases.items():
         checks[f"refine: {name}"] = got == want
+    st_shots = [c for c in idx["clips"] if c["kind"] == "shot" and c["source"] == "stage4"]
+    checks["MECE: every shot has one known class"] = all(c["stroke_class"] in STROKE_CLASS_LABELS for c in st_shots)
+    checks["MECE: class belongs to its group"] = all(
+        dict((k, g) for k, g, _ in STROKE_CLASSES)[c["stroke_class"]] == c["stroke_group"] for c in st_shots)
+    checks["MECE: every facet has exactly one listed value"] = all(
+        set(c["facets"]) == set(FACETS) and all(c["facets"][f] in dict(FACETS[f][1]) for f in FACETS) for c in st_shots)
+    checks["MECE: rally classes and facets"] = all(
+        c["rally_class"] in dict(RALLY_CLASSES) and all(c["facets"][f] in dict(RALLY_FACETS[f][1]) for f in RALLY_FACETS)
+        for c in idx["clips"] if c["kind"] == "rally")
+    checks["MECE: every group has a class"] = {g for _, g, _ in STROKE_CLASSES} >= set(GROUP_LABELS)
+    checks["facet: fore/back by handedness and side"] = (
+        shot_facets({"player_id": "lin_dan", "player_side": "near", "player_kinematics_3d": {"com_pos_3d": [0, -3, 1]}},
+                    {"hit_pos_3d": [-0.6, -2.5, 1.2], "landing_pos_3d": [-0.5, 3, 0]},
+                    {"shot_index": 3, "is_rally_last": False}, "drive")["side"] == "fore"   # left-hander, near, hit to the left
+        and shot_facets({"player_id": "wang_shixian", "player_side": "far", "player_kinematics_3d": {"com_pos_3d": [0, 3, 1]}},
+                        {"hit_pos_3d": [-0.6, 2.5, 1.2], "landing_pos_3d": [1.5, -3, 0], "hit_height_m": 1.2},
+                        {"shot_index": 3, "is_rally_last": True}, "smash")
+        == {"zone": "unknown", "contact": "mid", "side": "fore", "course": "cross", "phase": "last", "incoming": "smash"})
     ok = all(checks.values())
     for k, v in checks.items():
         print(f"  [{'PASS' if v else 'FAIL'}] {k}")

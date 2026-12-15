@@ -24,7 +24,33 @@
     #app { display:grid; grid-template-columns:320px 1fr 330px; height:100%; }
     .panel { background:var(--panel); overflow:auto; padding:12px; }
     #left { border-right:1px solid var(--line); display:flex; flex-direction:column; padding:0; overflow:hidden; }
-    #filters { padding:12px; border-bottom:1px solid var(--line); overflow:auto; max-height:58%; }
+    #filters { padding:12px; border-bottom:1px solid var(--line); overflow:auto; max-height:64%; }
+    details { border-top:1px solid var(--line); margin-top:8px; padding-top:4px; }
+    summary { cursor:pointer; color:var(--muted); font-size:12px; font-weight:600; padding:3px 0; }
+    summary .badge { color:var(--accent); font-weight:400; margin-left:6px; }
+    .coll-row { display:flex; justify-content:space-between; align-items:center; padding:2px 6px; border-radius:5px;
+      cursor:pointer; font-size:12px; }
+    .coll-row:hover { background:#20262e; }
+    .coll-row.on { background:#2a2414; color:var(--accent); }
+    .coll-row.grp { font-weight:600; margin-top:3px; }
+    .coll-row.sub { padding-left:18px; }
+    .coll-row.zero { opacity:.35; }
+    .coll-row .n { font-variant-numeric:tabular-nums; color:var(--muted); font-size:11px; }
+    .coll-row .ok { color:var(--good); margin-right:4px; }
+    .facet-title { color:var(--muted); font-size:11px; margin:6px 0 2px; }
+    .chip .n { color:var(--muted); font-size:10px; margin-left:3px; }
+    .chip.zero { opacity:.35; }
+    #pattern { position:absolute; inset:0; background:rgba(17,20,24,.97); overflow:auto; padding:12px 14px; display:none; z-index:5; }
+    #pattern table { border-collapse:collapse; font-size:12px; margin-top:8px; }
+    #pattern th, #pattern td { border:1px solid var(--line); padding:3px 7px; text-align:right; font-variant-numeric:tabular-nums; }
+    #pattern th { color:var(--muted); font-weight:600; background:#161a20; position:sticky; top:0; }
+    #pattern td.lab, #pattern th.lab { text-align:left; white-space:nowrap; }
+    #pattern td.grp { color:var(--accent); font-weight:600; text-align:left; background:#161a20; }
+    #pattern td.cell { cursor:pointer; min-width:44px; }
+    #pattern td.cell:hover { background:#2a2414; }
+    #pattern td.cell.zero { color:#3a424d; cursor:default; }
+    #pattern td.cell.done { color:var(--good); }
+    #pattern td.cell.done::after { content:' ✓'; }
     #right { border-left:1px solid var(--line); }
     h1 { font-size:15px; margin:0 0 2px; }
     h2 { font-size:12px; color:var(--muted); font-weight:600; margin:14px 0 6px; }
@@ -105,14 +131,21 @@
     <div id="filters">
       <h1>Clip Studio</h1>
       <div class="sub">試合動画の仮想プレイリスト（元 MP4 ＋ 区間）<span id="api-status" class="status"></span></div>
-      <h2>コレクション</h2>
-      <div id="presets" class="row"></div>
-      <h2>絞り込み</h2>
+      <div class="row" style="margin-top:8px">
+        <label for="f-kind" style="margin:0">粒度</label>
+        <select id="f-kind" style="width:auto"><option value="shot">ショット</option><option value="rally">ラリー</option><option value="all">すべて</option></select>
+        <button id="b-pattern" title="球種 × 切り口の件数表（クリックで再生）">パターン表</button>
+      </div>
+      <details id="d-coll" open><summary>コレクション（重なりなし・漏れなし）<span id="coll-badge" class="badge"></span></summary>
+        <div id="coll"></div>
+      </details>
+      <details id="d-facets"><summary>切り口<span id="facet-badge" class="badge"></span></summary>
+        <div id="facets"></div>
+      </details>
+      <details id="d-more"><summary>その他の絞り込み</summary>
       <div class="grid2">
         <div><label for="f-player">選手</label><select id="f-player"></select></div>
         <div><label for="f-match">試合／動画</label><select id="f-match"></select></div>
-        <div><label for="f-kind">粒度</label>
-          <select id="f-kind"><option value="shot">ショット</option><option value="rally">ラリー</option><option value="all">すべて</option></select></div>
         <div><label for="f-sort">並び順</label>
           <select id="f-sort">
             <option value="time">時系列</option><option value="speed">初速（速い順）</option>
@@ -126,13 +159,13 @@
         <div><label for="f-shots">ラリー打数下限</label><input id="f-shots" type="number" min="0" step="1" placeholder="0" /></div>
         <div><label for="f-q">キーワード</label><input id="f-q" type="text" placeholder="ID・メモ・タグ" /></div>
       </div>
-      <label>球種</label>
-      <div id="f-groups"></div>
       <label>タグ（すべてを含む）</label>
       <div id="f-tags"></div>
       <div class="chk"><input id="f-avatar" type="checkbox" /><label for="f-avatar" style="margin:0;color:var(--text)">3D アバターがあるクリップのみ</label></div>
       <div class="chk"><input id="f-qa" type="checkbox" /><label for="f-qa" style="margin:0;color:var(--text)">QA 要確認のショットを除く</label></div>
-      <div class="row" style="margin-top:6px"><button id="f-reset">条件をクリア</button></div>
+      </details>
+      <div class="row" style="margin-top:8px"><button id="f-reset">条件をクリア</button>
+        <button id="b-reviewed" title="今の絞り込み（コレクション＋切り口＋選手）を確認済みにする">✓ 確認済みにする</button></div>
     </div>
     <div id="listhead"><span id="count" class="mono">—</span>
       <span class="row"><button id="play-list" title="一覧の先頭からリール再生">▶ 連続再生</button></span></div>
@@ -145,6 +178,7 @@
       <video id="v0" playsinline muted preload="auto"></video>
       <video id="v1" class="hidden" playsinline muted preload="auto"></video>
       <div id="hud"></div>
+      <div id="pattern"></div>
       <div id="msg">clip_index.json を読み込み中…</div>
     </div>
     <div id="controls">
@@ -217,7 +251,8 @@
     <div class="help">
       <kbd>Space</kbd> 再生/停止　<kbd>n</kbd>/<kbd>p</kbd> 次/前　<kbd>,</kbd>/<kbd>.</kbd> コマ戻し/送り<br />
       <kbd>i</kbd> インパクト　<kbd>u</kbd> 1 秒前　<kbd>0</kbd> 頭へ　<kbd>l</kbd> ループ　<kbd>a</kbd>/<kbd>b</kbd> A–B 点<br />
-      <kbd>r</kbd> リール　<kbd>s</kbd> シャッフル　<kbd>m</kbd> 音声　<kbd>[</kbd>/<kbd>]</kbd> 速度　<kbd>1</kbd>〜<kbd>5</kbd> ★
+      <kbd>r</kbd> リール　<kbd>s</kbd> シャッフル　<kbd>m</kbd> 音声　<kbd>[</kbd>/<kbd>]</kbd> 速度　<kbd>1</kbd>〜<kbd>5</kbd> ★<br />
+      <kbd>x</kbd> 「分類ミス」タグ（見ながら付けておくと分類の見直しに使えます）
     </div>
   </div>
 </div>
@@ -229,17 +264,18 @@ const INDEX_URL = params.get('index') || '../../work/clip_studio/clip_index.json
 const API = '/api/annotations';
 const LS_KEY = 'clipStudio.annotations.v1';
 const SPEEDS = [0.1, 0.25, 0.5, 1.0];
-const PRESET_TAGS = ['フェイント', 'ベストラリー', '神レシーブ', 'クロスネット', 'ジャンピングスマッシュ'];
+const PRESET_TAGS = ['分類ミス', 'フェイント', '神レシーブ', 'クロスネット'];
+// old ?preset= links keep working; they now map onto the MECE collections / facets
 const PRESETS = [
-  { name: 'smash',  label: 'スマッシュ集',   f: { kind: 'shot', groups: ['smash'] } },
-  { name: 'jump',   label: 'ジャンピングスマッシュ集', f: { kind: 'shot', tags: ['ジャンピングスマッシュ'] } },
-  { name: 'cut',    label: 'カット集',       f: { kind: 'shot', groups: ['cut_drop'] } },
-  { name: 'net',    label: 'ヘアピン・ネット集', f: { kind: 'shot', groups: ['net'] } },
-  { name: 'block',  label: 'ショートレシーブ集', f: { kind: 'shot', groups: ['block'] } },
-  { name: 'best',   label: 'ベストラリー集', f: { kind: 'rally', tags: ['ベストラリー'], sort: 'highlight' } },
-  { name: 'feint',  label: 'フェイント集',   f: { kind: 'all', tags: ['フェイント'] } },
-  { name: 'fav',    label: '★4 以上',        f: { kind: 'all', rating: 4, sort: 'rating' } },
-  { name: 'avatar', label: '3D アバター付き', f: { kind: 'shot', avatar: true } },
+  { name: 'smash',  f: { kind: 'shot', classes: ['jump_smash', 'smash'] } },
+  { name: 'jump',   f: { kind: 'shot', classes: ['jump_smash'] } },
+  { name: 'cut',    f: { kind: 'shot', classes: ['cut_drop'] } },
+  { name: 'net',    f: { kind: 'shot', classes: ['hairpin', 'net_kill'] } },
+  { name: 'block',  f: { kind: 'shot', classes: ['block'] } },
+  { name: 'best',   f: { kind: 'rally', facets: { best: ['best'] }, sort: 'highlight' } },
+  { name: 'feint',  f: { kind: 'all', tags: ['フェイント'] } },
+  { name: 'fav',    f: { kind: 'all', rating: 4, sort: 'rating' } },
+  { name: 'avatar', f: { kind: 'shot', avatar: true } },
 ];
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -248,12 +284,13 @@ const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 
 const S = {
   index: null, labels: {}, videos: {}, clips: [], byId: new Map(), shotsByRally: new Map(),
-  ann: { schema_version: 'clip-annotations-v1', updated_at: null, clips: {}, manual_clips: [] },
+  ann: { schema_version: 'clip-annotations-v1', updated_at: null, clips: {}, manual_clips: [], reviewed: {} },
   api: false, filtered: [], order: [], pos: -1, cur: null,
   reel: true, shuffle: false, loop: false, ab: null, abStep: 0, rate: 1.0, muted: true,
   vids: [], active: 0, standbyFor: null, free: false, manual: { start: null, end: null, impact: null },
-  filter: { player: '', match: '', kind: 'shot', groups: new Set(), tags: new Set(), rating: 0, speed: 0, shots: 0,
-            q: '', avatar: false, qa: false, sort: 'time' },
+  filter: { player: '', match: '', kind: 'shot', classes: new Set(), facets: {}, tags: new Set(), rating: 0, speed: 0,
+            shots: 0, q: '', avatar: false, qa: false, sort: 'time' },
+  patternCol: 'zone',
 };
 
 // ------------------------------------------------------------------ labels / helpers
@@ -264,11 +301,22 @@ const videoURL = (vp) => '../../' + vp.split('/').map(encodeURIComponent).join('
 const fpsOf = (c) => S.videos[c?.match_id]?.fps || S.index?.matches?.[c?.match_id]?.fps || 25;
 const annOf = (id) => S.ann.clips[id] || { tags: [], rating: 0, memo: '' };
 
-function autoTags(c) {
-  const t = [];
-  if (c.is_jump_smash) t.push('ジャンピングスマッシュ');
-  if (c.kind === 'rally' && c.rally?.is_best) t.push('ベストラリー');
-  return t;
+function autoTags(c) { return []; }  // jump smash / best rally are collections & facets now
+const domainOf = (c) => (c.kind === 'rally' ? 'rally' : 'shot');
+const COLL = () => S.index.collections || { shot: { classes: [], facets: {} }, rally: { classes: [], facets: {} } };
+function classOf(c) {
+  if (c.source === 'manual') return 'manual';
+  return c.kind === 'rally' ? (c.rally_class || 'medium') : (c.stroke_class || 'unknown');
+}
+function classJA(k) {
+  if (k === 'manual') return '手動登録クリップ';
+  for (const d of ['shot', 'rally']) { const x = COLL()[d].classes.find((c) => c.key === k); if (x) return x.label; }
+  return k;
+}
+function facetOf(c, f) { return c.facets?.[f] ?? 'unknown'; }
+function facetJA(d, f, v) {
+  const x = COLL()[d].facets[f]?.values.find((e) => e.key === v);
+  return x ? x.label : (v === 'unknown' ? '不明' : v);
 }
 function allTags(c) { return [...new Set([...autoTags(c), ...annOf(c.clip_id).tags])]; }
 function speedKmh(c) {
@@ -279,9 +327,7 @@ function rallyShots(c) { return c.kind === 'rally' ? (c.rally?.n_shots ?? 0) : (
 function clipTitle(c) {
   if (c.source === 'manual') return `${c.label || '手動クリップ'}`;
   if (c.kind === 'rally') return `ラリー ${c.rally_id}（${c.rally?.n_shots ?? 0} 打・${fmt(c.rally?.duration_sec, 1)} 秒）`;
-  if (c.is_jump_smash) return `${playerJA(c.player_id)} ジャンピングスマッシュ`;
-  const st = strokeJA(c.stroke_type), g = groupJA(c.stroke_group);
-  return `${playerJA(c.player_id)} ${c.stroke_group_stage4 && c.stroke_group_stage4 !== c.stroke_group ? `${g}（S4: ${st}）` : st}`;
+  return `${playerJA(c.player_id)} ${classJA(classOf(c))}`;
 }
 function clipSub(c) {
   const parts = [c.match_id];
@@ -317,7 +363,8 @@ async function loadAnnotations() {
   setApiStatus();
 }
 function normalizeAnn(d) {
-  const out = { schema_version: 'clip-annotations-v1', updated_at: d?.updated_at || null, clips: {}, manual_clips: [] };
+  const out = { schema_version: 'clip-annotations-v1', updated_at: d?.updated_at || null, clips: {}, manual_clips: [], reviewed: {} };
+  if (d && d.reviewed && typeof d.reviewed === 'object') for (const [k, v] of Object.entries(d.reviewed)) if (typeof v === 'string') out.reviewed[k] = v;
   if (d && typeof d.clips === 'object') {
     for (const [k, a] of Object.entries(d.clips)) {
       out.clips[k] = { tags: Array.isArray(a.tags) ? a.tags.filter((t) => typeof t === 'string') : [],
@@ -384,7 +431,7 @@ async function saveNow() {
 }
 
 // ------------------------------------------------------------------ filtering
-function passes(c) {
+function passes(c, skip = null) {
   const f = S.filter;
   if (f.kind !== 'all' && c.kind !== f.kind) return false;
   if (f.match && c.match_id !== f.match) return false;
@@ -392,10 +439,10 @@ function passes(c) {
     const ps = c.kind === 'rally' && c.players ? c.players : [c.player_id];
     if (!ps.includes(f.player)) return false;
   }
-  if (f.groups.size) {
-    if (c.kind === 'rally' && c.source !== 'manual') {
-      if (![...f.groups].some((g) => (c.rally?.shots_by_group?.[g] || 0) > 0)) return false;
-    } else if (!f.groups.has(c.stroke_group)) return false;
+  if (skip !== 'class' && f.classes.size && !f.classes.has(classOf(c))) return false;
+  for (const [fa, vals] of Object.entries(f.facets)) {
+    if (skip === fa || !vals.size) continue;
+    if (!vals.has(facetOf(c, fa))) return false;
   }
   const a = annOf(c.clip_id);
   if (f.rating && (a.rating || 0) < f.rating) return false;
@@ -430,6 +477,8 @@ function applyFilter(keepCurrent = true) {
   S.pos = keepCurrent && curId ? S.order.findIndex((i) => S.filtered[i].clip_id === curId) : -1;
   renderList();
   syncFilterUI();
+  renderCollections();
+  if ($('pattern').style.display === 'block') renderPattern();
 }
 function makeOrder() {
   S.order = S.filtered.map((_, i) => i);
@@ -493,14 +542,165 @@ function syncFilterUI() {
   $('f-player').value = f.player; $('f-match').value = f.match; $('f-kind').value = f.kind; $('f-sort').value = f.sort;
   $('f-rating').value = String(f.rating); $('f-speed').value = f.speed || ''; $('f-shots').value = f.shots || '';
   $('f-q').value = f.q; $('f-avatar').checked = f.avatar; $('f-qa').checked = f.qa;
-  const groups = Object.keys(S.labels.stroke_group || {});
-  chips($('f-groups'), groups.map((g) => [g, groupJA(g)]), (g) => f.groups.has(g), (g) => {
-    f.groups.has(g) ? f.groups.delete(g) : f.groups.add(g); activePreset = null; applyFilter();
-  });
   chips($('f-tags'), knownTags().map((t) => [t, t]), (t) => f.tags.has(t), (t) => {
     f.tags.has(t) ? f.tags.delete(t) : f.tags.add(t); activePreset = null; applyFilter();
   });
-  document.querySelectorAll('#presets button').forEach((b) => b.classList.toggle('active', b.dataset.name === activePreset));
+  const rk = reviewKey();
+  $('b-reviewed').textContent = S.ann.reviewed?.[rk] ? '✓ 確認済み（取り消す）' : '✓ 確認済みにする';
+  $('b-reviewed').classList.toggle('active', !!S.ann.reviewed?.[rk]);
+}
+
+// ------------------------------------------------------------------ MECE collections, facets, pattern table
+function domains() { return S.filter.kind === 'all' ? ['shot', 'rally'] : [S.filter.kind]; }
+function countBy(fn, skip) {
+  const m = new Map();
+  for (const c of S.clips) { if (!passes(c, skip)) continue; const k = fn(c); m.set(k, (m.get(k) || 0) + 1); }
+  return m;
+}
+function reviewKey(over = {}) {
+  const f = S.filter;
+  const facets = over.facets || Object.fromEntries(Object.entries(f.facets).filter(([, v]) => v.size).map(([k, v]) => [k, [...v].sort()]));
+  return JSON.stringify({ k: f.kind, p: f.player || '', m: f.match || '', c: [...(over.classes || f.classes)].sort(),
+                          f: Object.keys(facets).sort().map((k) => [k, facets[k]]) });
+}
+function isReviewed(over) { return !!S.ann.reviewed?.[reviewKey(over)]; }
+function setClasses(keys, additive) {
+  const f = S.filter;
+  const same = keys.length === f.classes.size && keys.every((k) => f.classes.has(k));
+  if (additive) { for (const k of keys) f.classes.has(k) ? f.classes.delete(k) : f.classes.add(k); }
+  else f.classes = same ? new Set() : new Set(keys);
+  activePreset = null; applyFilter(false);
+}
+function renderCollections() {
+  const el = $('coll');
+  const counts = countBy(classOf, 'class');
+  const f = S.filter;
+  const rows = [];
+  let total = 0, reviewedN = 0, classN = 0;
+  for (const d of domains()) {
+    const classes = [...COLL()[d].classes];
+    if (d === 'shot' && S.clips.some((c) => c.source === 'manual' && c.kind === 'shot')) classes.push({ key: 'manual', group: 'manual', label: '手動登録クリップ' });
+    const groups = [];
+    for (const c of classes) { let g = groups.find((x) => x.g === c.group); if (!g) groups.push(g = { g: c.group, items: [] }); g.items.push(c); }
+    if (domains().length > 1) rows.push(`<div class="facet-title">${d === 'shot' ? 'ショット' : 'ラリー'}</div>`);
+    for (const g of groups) {
+      const n = g.items.reduce((s, c) => s + (counts.get(c.key) || 0), 0);
+      total += n;
+      const keys = g.items.map((c) => c.key);
+      const on = keys.length === f.classes.size && keys.every((k) => f.classes.has(k));
+      if (g.items.length > 1) {
+        const glabel = g.g === 'rally' ? 'ラリーの長さ' : g.g === 'manual' ? '手動' : groupJA(g.g);
+        rows.push(`<div class="coll-row grp${on ? ' on' : ''}${n ? '' : ' zero'}" data-keys="${keys.join(',')}">` +
+          `<span>${isReviewed({ classes: keys }) ? '<span class="ok">✓</span>' : ''}${esc(glabel)}</span><span class="n">${n}</span></div>`);
+      }
+      for (const c of g.items) {
+        const cn = counts.get(c.key) || 0;
+        const con = f.classes.size === 1 && f.classes.has(c.key);
+        const rv = isReviewed({ classes: [c.key] });
+        classN += 1; reviewedN += rv ? 1 : 0;
+        rows.push(`<div class="coll-row ${g.items.length > 1 ? 'sub' : 'grp'}${con ? ' on' : ''}${cn ? '' : ' zero'}" data-keys="${c.key}">` +
+          `<span>${rv ? '<span class="ok">✓</span>' : ''}${esc(c.label)}</span><span class="n">${cn}</span></div>`);
+      }
+    }
+  }
+  el.innerHTML = `<div class="coll-row${f.classes.size ? '' : ' on'}" data-keys=""><span>すべて</span><span class="n">${total}</span></div>` + rows.join('') +
+    '<div class="sub" style="margin-top:4px">クリック＝そのコレクションだけ／Shift＋クリック＝追加・解除</div>';
+  el.querySelectorAll('.coll-row').forEach((r) => r.onclick = (e) => {
+    const keys = r.dataset.keys ? r.dataset.keys.split(',') : [];
+    if (!keys.length) { f.classes = new Set(); applyFilter(false); return; }
+    setClasses(keys, e.shiftKey);
+  });
+  $('coll-badge').textContent = `${f.classes.size ? [...f.classes].map(classJA).join('・') : 'すべて'}　確認済み ${reviewedN}/${classN}`;
+  renderFacets();
+}
+function renderFacets() {
+  const el = $('facets');
+  const f = S.filter;
+  if (domains().length > 1) { el.innerHTML = '<div class="sub">粒度を「ショット」か「ラリー」にすると使えます</div>'; $('facet-badge').textContent = ''; return; }
+  const d = domains()[0];
+  const parts = [];
+  for (const [fa, def] of Object.entries(COLL()[d].facets)) {
+    const counts = countBy((c) => facetOf(c, fa), fa);
+    const sel = f.facets[fa] || new Set();
+    const vals = def.values.filter((v) => v.key !== 'unknown' || counts.get('unknown'));
+    parts.push(`<div class="facet-title">${esc(def.title)}</div><div>` + vals.map((v) => {
+      const n = counts.get(v.key) || 0;
+      return `<span class="chip${sel.has(v.key) ? ' on' : ''}${n ? '' : ' zero'}" data-f="${fa}" data-v="${v.key}">${esc(v.label)}<span class="n">${n}</span></span>`;
+    }).join('') + '</div>');
+  }
+  el.innerHTML = parts.join('') + '<div class="sub" style="margin-top:4px">同じ切り口の中は「または」、切り口どうしは「かつ」</div>';
+  el.querySelectorAll('.chip').forEach((ch) => ch.onclick = () => {
+    const fa = ch.dataset.f, v = ch.dataset.v;
+    const set = f.facets[fa] || (f.facets[fa] = new Set());
+    set.has(v) ? set.delete(v) : set.add(v);
+    activePreset = null; applyFilter(false);
+  });
+  const active = Object.entries(f.facets).filter(([, v]) => v.size);
+  $('facet-badge').textContent = active.length ? active.map(([fa, v]) => [...v].map((x) => facetJA(d, fa, x)).join('／')).join(' × ') : '';
+}
+function renderPattern() {
+  const el = $('pattern');
+  const d = S.filter.kind === 'rally' ? 'rally' : 'shot';
+  if (S.filter.kind === 'all') { S.filter.kind = 'shot'; }
+  const facets = COLL()[d].facets;
+  if (!facets[S.patternCol]) S.patternCol = Object.keys(facets)[0];
+  const col = S.patternCol;
+  const savedC = S.filter.classes, savedF = S.filter.facets[col];
+  S.filter.classes = new Set(); delete S.filter.facets[col];
+  const counts = new Map();
+  for (const c of S.clips) {
+    if (!passes(c)) continue;
+    const k = `${classOf(c)}|${facetOf(c, col)}`;
+    counts.set(k, (counts.get(k) || 0) + 1);
+  }
+  S.filter.classes = savedC; if (savedF) S.filter.facets[col] = savedF;
+  const vals = facets[col].values.filter((v) => v.key !== 'unknown' || [...counts.keys()].some((k) => k.endsWith('|unknown')));
+  const classes = [...COLL()[d].classes];
+  if (d === 'shot' && [...counts.keys()].some((k) => k.startsWith('manual|'))) classes.push({ key: 'manual', group: 'manual', label: '手動登録クリップ' });
+  const otherFacets = Object.entries(S.filter.facets).filter(([k, v]) => k !== col && v.size);
+  let html = `<div class="row" style="justify-content:space-between"><div class="row"><b>パターン表</b>
+      <span class="sub">行＝コレクション、列＝</span><select id="pt-col" style="width:auto">${Object.entries(facets).map(([k, v]) =>
+        `<option value="${k}"${k === col ? ' selected' : ''}>${esc(v.title)}</option>`).join('')}</select>
+      <span class="sub">${S.filter.player ? esc(playerJA(S.filter.player)) : '全選手'}${S.filter.match ? '・' + esc(S.filter.match) : ''}${otherFacets.length ? '・' + otherFacets.map(([k, v]) => [...v].map((x) => facetJA(d, k, x)).join('／')).join(' × ') : ''}</span></div>
+      <button id="pt-close">閉じる（Esc）</button></div>
+    <div class="sub">数字をクリックするとその組み合わせを連続再生します。✓ は確認済み。</div>
+    <table><tr><th class="lab">コレクション</th>${vals.map((v) => `<th>${esc(v.label)}</th>`).join('')}<th>計</th></tr>`;
+  let lastG = null;
+  for (const c of classes) {
+    if (c.group !== lastG) { lastG = c.group; html += `<tr><td class="grp" colspan="${vals.length + 2}">${esc(c.group === 'rally' ? 'ラリーの長さ' : c.group === 'manual' ? '手動' : groupJA(c.group))}</td></tr>`; }
+    let rowN = 0;
+    const cells = vals.map((v) => {
+      const n = counts.get(`${c.key}|${v.key}`) || 0; rowN += n;
+      const done = n && isReviewed({ classes: [c.key], facets: { ...Object.fromEntries(otherFacets.map(([k, s]) => [k, [...s].sort()])), [col]: [v.key] } });
+      return `<td class="cell${n ? '' : ' zero'}${done ? ' done' : ''}" data-c="${c.key}" data-v="${v.key}">${n || '·'}</td>`;
+    }).join('');
+    html += `<tr><td class="lab cell" data-c="${c.key}" data-v="">${esc(c.label)}</td>${cells}<td>${rowN}</td></tr>`;
+  }
+  html += '</table>';
+  el.innerHTML = html;
+  $('pt-col').onchange = () => { S.patternCol = $('pt-col').value; renderPattern(); };
+  $('pt-close').onclick = () => togglePattern(false);
+  el.querySelectorAll('td.cell').forEach((td) => td.onclick = () => {
+    if (td.classList.contains('zero')) return;
+    S.filter.classes = new Set([td.dataset.c]);
+    if (td.dataset.v) S.filter.facets[col] = new Set([td.dataset.v]); else delete S.filter.facets[col];
+    activePreset = null;
+    togglePattern(false);
+    applyFilter(false);
+    if (S.filtered.length) { S.pos = 0; playClip(S.filtered[S.order[0]]); }
+  });
+}
+function togglePattern(show) {
+  const el = $('pattern');
+  const on = show ?? el.style.display !== 'block';
+  el.style.display = on ? 'block' : 'none';
+  if (on) { V().pause(); renderPattern(); }
+}
+function toggleReviewed() {
+  const k = reviewKey();
+  S.ann.reviewed = S.ann.reviewed || {};
+  if (S.ann.reviewed[k]) delete S.ann.reviewed[k]; else S.ann.reviewed[k] = new Date().toISOString();
+  scheduleSave(0); syncFilterUI(); renderCollections();
 }
 let activePreset = null;
 function applyPreset(name) {
@@ -509,13 +709,14 @@ function applyPreset(name) {
   const keep = { player: S.filter.player, match: S.filter.match };
   resetFilter(false);
   Object.assign(S.filter, keep, { kind: p.f.kind || 'all', sort: p.f.sort || 'time', rating: p.f.rating || 0, avatar: !!p.f.avatar });
-  S.filter.groups = new Set(p.f.groups || []); S.filter.tags = new Set(p.f.tags || []);
+  S.filter.classes = new Set(p.f.classes || []); S.filter.tags = new Set(p.f.tags || []);
+  S.filter.facets = Object.fromEntries(Object.entries(p.f.facets || {}).map(([k, v]) => [k, new Set(v)]));
   activePreset = name;
   applyFilter(false);
 }
 function resetFilter(apply = true) {
-  Object.assign(S.filter, { player: '', match: '', kind: 'shot', groups: new Set(), tags: new Set(), rating: 0, speed: 0,
-    shots: 0, q: '', avatar: false, qa: false, sort: 'time' });
+  Object.assign(S.filter, { player: '', match: '', kind: 'shot', classes: new Set(), facets: {}, tags: new Set(), rating: 0,
+    speed: 0, shots: 0, q: '', avatar: false, qa: false, sort: 'time' });
   activePreset = null;
   if (apply) applyFilter(false);
 }
@@ -533,7 +734,9 @@ function renderInfo() {
     const m = c.metrics || {}, x = c.context || {};
     add('打者', `${esc(playerJA(c.player_id))}（${c.player_side === 'near' ? '手前' : c.player_side === 'far' ? '奥' : '—'}）`);
     const changed = c.stroke_group_stage4 && c.stroke_group_stage4 !== c.stroke_group;
-    add('分類', `<b>${esc(c.is_jump_smash ? 'ジャンピングスマッシュ' : groupJA(c.stroke_group))}</b>` +
+    add('コレクション', `<b>${esc(groupJA(c.stroke_group))} › ${esc(classJA(classOf(c)))}</b>`);
+    add('切り口', Object.keys(COLL().shot.facets).map((fa) => `${esc(COLL().shot.facets[fa].title)}: ${esc(facetJA('shot', fa, facetOf(c, fa)))}`).join('<br>'));
+    add('分類の根拠', `<b>${esc(groupJA(c.stroke_group))}</b>` +
       `<br><span class="sub">Stage 4: ${esc(strokeJA(c.stroke_type))}（確信度 ${fmt(c.stroke_type_confidence, 2)}）${changed ? ' → 細分類で変更' : ''}</span>` +
       (c.refine_reason && c.refine_reason !== 'stage4' ? `<br><span class="sub">理由: ${esc(S.labels.refine_reason?.[c.refine_reason] || c.refine_reason)}</span>` : ''));
     add('位置（ネットから）', `<span class="mono">打者 ${fmt(m.player_net_dist_m, 2)} m・打点 ${fmt(m.hit_net_dist_m, 2)} m・落下 ${fmt(m.landing_net_dist_m, 2)} m</span>`);
@@ -549,6 +752,7 @@ function renderInfo() {
     if (c.form_category_ja) add('フォーム分類', esc(c.form_category_ja));
   } else if (c.kind === 'rally' && c.source !== 'manual') {
     const r = c.rally || {};
+    add('コレクション', `<b>${esc(classJA(classOf(c)))}</b>・${esc(facetJA('rally', 'best', facetOf(c, 'best')))}・最後: ${esc(facetJA('rally', 'finish', facetOf(c, 'finish')))}`);
     add('選手', (c.players || []).map(playerJA).map(esc).join(' vs '));
     add('打数・長さ', `${r.n_shots} 打・${fmt(r.duration_sec, 1)} 秒`);
     add('球種内訳', Object.entries(r.shots_by_group || {}).sort((a, b) => b[1] - a[1]).map(([g, n]) => `${esc(groupJA(g))} ${n}`).join('・') || '—');
@@ -860,6 +1064,7 @@ async function importJSON(file) {
       S.ann.clips[k] = cur ? { tags: [...new Set([...cur.tags, ...a.tags])], rating: a.rating || cur.rating,
                                memo: a.memo || cur.memo, updated_at: new Date().toISOString() } : a;
     }
+    S.ann.reviewed = { ...(d.reviewed || {}), ...(S.ann.reviewed || {}) };
     const have = new Set(S.ann.manual_clips.map((m) => m.clip_id));
     for (const m of d.manual_clips) if (!have.has(m.clip_id)) S.ann.manual_clips.push(m);
     rebuildClips(); fillMatchSelect(); applyFilter(); renderInfo();
@@ -875,7 +1080,9 @@ function updateURL(extra = {}) {
   if (f.player) q.set('player', f.player);
   if (f.match) q.set('match', f.match);
   if (f.kind !== 'shot') q.set('kind', f.kind);
-  if (f.groups.size) q.set('group', [...f.groups].join(','));
+  if (f.classes.size) q.set('cls', [...f.classes].join(','));
+  const fz = Object.entries(f.facets).filter(([, v]) => v.size).map(([k, v]) => `${k}:${[...v].join('|')}`).join(';');
+  if (fz) q.set('fz', fz);
   if (f.tags.size) q.set('tag', [...f.tags].join(','));
   if (activePreset) q.set('preset', activePreset);
   for (const [k, v] of Object.entries(extra)) if (v) q.set(k, v);
@@ -889,7 +1096,14 @@ function readURL() {
   if (params.get('player')) f.player = params.get('player');
   if (params.get('match')) f.match = params.get('match');
   if (params.get('kind')) f.kind = params.get('kind');
-  if (params.get('group')) f.groups = new Set(params.get('group').split(','));
+  if (params.get('group')) {  // old links: stroke groups -> their classes
+    const gs = new Set(params.get('group').split(','));
+    f.classes = new Set(COLL().shot.classes.filter((c) => gs.has(c.group)).map((c) => c.key));
+  }
+  if (params.get('cls')) f.classes = new Set(params.get('cls').split(','));
+  if (params.get('fz')) for (const part of params.get('fz').split(';')) {
+    const [k, v] = part.split(':'); if (k && v) f.facets[k] = new Set(v.split('|'));
+  }
   if (params.get('tag')) f.tags = new Set(params.get('tag').split(','));
 }
 
@@ -915,13 +1129,11 @@ function wire() {
   fillSelect($('m-player'), [['', '（未指定）'], ...plist.map((p) => [p, playerJA(p)])]);
   fillSelect($('m-group'), [['', '（未指定）'], ...Object.keys(S.labels.stroke_group || {}).map((g) => [g, groupJA(g)])]);
   fillMatchSelect();
-  $('presets').replaceChildren(...PRESETS.map((p) => {
-    const b = document.createElement('button'); b.textContent = p.label; b.dataset.name = p.name;
-    b.onclick = () => { applyPreset(p.name); if (S.filtered.length) playAt(S.order[0]); };
-    return b;
-  }));
+  $('b-pattern').onclick = () => togglePattern();
+  $('b-reviewed').onclick = toggleReviewed;
   const onF = (id, key, conv = (x) => x) => $(id).addEventListener('input', () => { S.filter[key] = conv($(id).value); activePreset = null; applyFilter(); });
-  onF('f-player', 'player'); onF('f-match', 'match'); onF('f-kind', 'kind'); onF('f-sort', 'sort');
+  onF('f-player', 'player'); onF('f-match', 'match'); onF('f-sort', 'sort');
+  $('f-kind').addEventListener('input', () => { S.filter.kind = $('f-kind').value; S.filter.classes = new Set(); S.filter.facets = {}; activePreset = null; applyFilter(false); });
   onF('f-rating', 'rating', (x) => +x || 0); onF('f-speed', 'speed', (x) => +x || 0); onF('f-shots', 'shots', (x) => +x || 0);
   onF('f-q', 'q');
   $('f-avatar').onchange = () => { S.filter.avatar = $('f-avatar').checked; applyFilter(); };
@@ -1008,6 +1220,8 @@ function onKey(e) {
   if (['input', 'textarea', 'select'].includes(tag)) { if (e.key === 'Escape') e.target.blur(); return; }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key;
+  if (k === 'Escape' && $('pattern').style.display === 'block') { togglePattern(false); return; }
+  if (k === 'x') { e.preventDefault(); toggleTag('分類ミス'); return; }
   const act = {
     ' ': togglePlay, n: () => go(+1), p: () => go(-1), ',': () => stepFrame(-1), '.': () => stepFrame(+1),
     i: () => $('b-impact').click(), u: () => $('b-pre1').click(), 0: () => $('b-start').click(),
