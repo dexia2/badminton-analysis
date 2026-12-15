@@ -231,7 +231,7 @@ def main() -> None:
     ap.add_argument("--data", default="/content/avatar")
     ap.add_argument("--out", default="/content/avatar_core")
     ap.add_argument("--spec", default="lin_dan:masked:8,wang_shixian:raw:8",
-                    help="player:variant:views,...  (variant masked = candidates_masked, raw = candidates)")
+                    help="player:variant:views,...  (masked = candidates_masked, raw = candidates, else a sub-directory)")
     args = ap.parse_args()
     data = os.path.abspath(args.data)
     out = os.path.abspath(args.out)
@@ -241,7 +241,7 @@ def main() -> None:
     for item in args.spec.split(","):
         player, variant, views = item.split(":")
         sets = json.load(open(f"{data}/{player}/sets.json"))
-        sub = "candidates_masked" if variant == "masked" else "candidates"
+        sub = {"masked": "candidates_masked", "raw": "candidates"}.get(variant, variant)  # or any sub-directory
         paths = [f"{data}/{player}/{sub}/{s}" for s in sets[views]]  # names include .png
         clips = sorted(glob.glob(f"{data}/motions/*"))
         prefix = "LD_" if player == "lin_dan" else "WSX"

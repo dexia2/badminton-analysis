@@ -60,11 +60,13 @@ def load_global(clip_id: str) -> dict[str, np.ndarray]:
 
 
 def impact_frame(entry: dict, g: dict) -> int:
-    """Same precedence as gvhmr_to_form_json.py: NPZ impact_frame, then the top-level
-    impact_offset_sec (rewritten when a clip is trimmed), then gvhmr_ready.impact_offset_sec."""
+    """Same precedence as gvhmr_to_form_json.py: NPZ impact_frame, then the image-matched
+    impact_frame_in_clip, then the top-level impact_offset_sec, then gvhmr_ready.impact_offset_sec."""
     F = len(g["transl"])
     if g.get("impact_frame") is not None:
         f = g["impact_frame"]
+    elif entry.get("impact_frame_in_clip") is not None:  # image-matched (verify_clip_impact_frames.py)
+        f = int(entry["impact_frame_in_clip"])
     else:
         off = entry.get("impact_offset_sec")
         if off is None:
@@ -199,6 +201,7 @@ def self_test() -> None:
     assert impact_frame({"impact_offset_sec": 0.0, "gvhmr_ready": {"impact_offset_sec": 1.5}}, g) == 0
     assert impact_frame({"gvhmr_ready": {"impact_offset_sec": 1.2}}, g) == 30
     assert impact_frame({"impact_offset_sec": 1.0}, g | {"impact_frame": 7}) == 7
+    assert impact_frame({"impact_offset_sec": 1.52, "impact_frame_in_clip": 37}, g) == 37
     off, _ = normalise(jt, 2)
     n = jt + off[:, None]
     assert np.allclose(n[2, 0, [0, 2]], 0) and np.isclose(n[:, FOOT_GROUND_JOINTS, 1].min(), 0)
