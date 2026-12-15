@@ -255,6 +255,20 @@ def main() -> int:
                 f"schema_props={len(schema_data['properties'])}, nb_cells={len(cells)}"
             )
 
+        # 10. Clip Studio index builder self-test (synthetic Stage 4 data)
+        def check_10() -> str:
+            rc, out, err = _run_cmd([py, "pipelines/cv/scripts/build_clip_index.py", "--self-test"])
+            if rc != 0:
+                raise RuntimeError(f"exit={rc}: {err or out}")
+            return _last_nonempty_line(out) or "self-test passed"
+
+        # 11. Viewer server self-test (Range 206/416, traversal, annotations API, write confinement)
+        def check_11() -> str:
+            rc, out, err = _run_cmd([py, "scripts/serve_viewer.py", "--self-test"])
+            if rc != 0:
+                raise RuntimeError(f"exit={rc}: {err or out}")
+            return _last_nonempty_line(out) or "self-test passed"
+
         checks = [
             (1, "shuttle_aerodynamics.py self-tests", check_1),
             (2, "convert_shuttleset.py --synthetic-test", check_2),
@@ -265,6 +279,8 @@ def main() -> int:
             (7, "rally_segmenter.py --synthetic-test", check_7),
             (8, "smpl_motion_library.py --self-test", check_8),
             (9, "JSON/JSONL/Schema/Notebook integrity", check_9),
+            (10, "build_clip_index.py --self-test", check_10),
+            (11, "serve_viewer.py --self-test (Range/API)", check_11),
         ]
 
         for idx, label, fn in checks:

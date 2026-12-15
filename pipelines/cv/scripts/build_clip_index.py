@@ -17,6 +17,13 @@ Inputs per match (auto-discovered under ``work/``):
 * ``work/form_clips/<match>/form_clips_manifest.json``        (optional) GVHMR clips
 * ``work/avatar_lhmpp/web/manifest.json``                     (optional) avatar clips
 
+Videos without Stage 4 data (e.g. ``work/raw_videos/WSX-2015-JO-SF.mp4``) are listed
+in ``videos`` too (``analyzed: false``), so clips can be registered on them by hand:
+either from the viewer (stored in ``work/clip_studio/annotations.json`` -> ``manual_clips``)
+or with ``--manual-clips FILE`` (a JSON list, merged here with ``source: "manual"``).
+Every clip, automatic or manual, uses the same fields; manual ones may leave the
+metadata empty.
+
 Output: ``work/clip_studio/clip_index.json`` (never committed).
 
 Usage::
@@ -31,6 +38,9 @@ import argparse
 import json
 import math
 import os
+import re
+import shutil
+import subprocess
 import sys
 import tempfile
 from collections import Counter, defaultdict
@@ -39,6 +49,10 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SCHEMA_VERSION = "clip-index-v1"
+KINDS = ("shot", "rally")
+SOURCES = ("stage4", "manual")
+SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]{0,127}$")
+VIDEO_EXTS = (".mp4", ".m4v", ".webm", ".mov")
 
 # Stage 4 stroke_type -> viewer stroke group (one group per "集")
 STROKE_GROUPS = {
@@ -217,6 +231,7 @@ def build_match(work: Path, root: Path, match_id: str, args, focus: set[str]) ->
             clips.append({
                 "clip_id": f"{match_id}_s{s.get('set_id')}_r{rid:03d}_b{br:02d}",
                 "kind": "shot",
+                "source": "stage4",
                 "player_id": s["player_id"],
                 "opponent_id": s.get("opponent_id"),
                 "match_id": match_id,
@@ -269,6 +284,7 @@ def build_match(work: Path, root: Path, match_id: str, args, focus: set[str]) ->
         rally_clips.append({
             "clip_id": f"{match_id}_rally_{rid:03d}",
             "kind": "rally",
+            "source": "stage4",
             "player_id": focus_here[0] if focus_here else None,
             "players": players,
             "match_id": match_id,
@@ -350,13 +366,133 @@ def build_index(work: Path, root: Path, args) -> dict:
                    "stage4_subdir": args.stage4_subdir},
         "labels": {"stroke_group": GROUP_LABELS, "stroke_type": STROKE_LABELS, "player": PLAYER_LABELS},
         "matches": {},
+        "videos": {},
         "clips": [],
     }
     for m in matches:
         info, clips = build_match(work, root, m, args, focus)
         out["matches"][m] = info
+        out["videos"][m] = {"video_path": info["video_path"], "match_id": m, "analyzed": True,
+                            "fps": info["fps"], "duration_sec": info["duration_sec"],
+                            "width": info["width"], "height": info["height"], "exists": info["video_exists"]}
         out["clips"].extend(clips)
+    for vid, info in discover_videos(work, root, args.video or []).items():
+        out["videos"].setdefault(vid, info)
+    titles = _ingest_titles(work)
+    for vid, v in out["videos"].items():
+        v.setdefault("title", titles.get(vid))
+        if v.get("title") is None:
+            v["title"] = titles.get(vid)
+    if args.manual_clips:
+        out["clips"].extend(load_manual_clips(Path(args.manual_clips), out["videos"]))
+    errors = validate_index(out)
+    if errors:
+        raise SystemExit("clip index validation failed:\n  " + "\n  ".join(errors[:20]))
     return out
+
+
+def _ingest_titles(work: Path) -> dict:
+    man = work / "raw_videos" / "manifest.json"
+    if not man.is_file():
+        return {}
+    try:
+        entries = json.loads(man.read_text(encoding="utf-8")).get("entries", [])
+    except (OSError, ValueError):
+        return {}
+    return {e["match_id"]: e.get("title") for e in entries if e.get("match_id")}
+
+
+def probe_video(path: Path) -> dict:
+    """fps / duration / size via ffprobe when available (optional)."""
+    exe = shutil.which("ffprobe")
+    if not exe or not path.is_file():
+        return {}
+    try:
+        res = subprocess.run([exe, "-v", "error", "-select_streams", "v:0", "-show_entries",
+                              "stream=width,height,r_frame_rate:format=duration", "-of", "json", str(path)],
+                             capture_output=True, text=True, timeout=30, check=False)
+        d = json.loads(res.stdout or "{}")
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return {}
+    st = (d.get("streams") or [{}])[0]
+    num, _, den = (st.get("r_frame_rate") or "0/1").partition("/")
+    fps = float(num) / float(den or 1) if float(den or 1) else None
+    return {"fps": round(fps, 3) if fps else None, "width": st.get("width"), "height": st.get("height"),
+            "duration_sec": _num((d.get("format") or {}).get("duration"), 2)}
+
+
+def discover_videos(work: Path, root: Path, extra: list[str]) -> dict:
+    """Videos without Stage 4 data: work/raw_videos/*.mp4 plus --video ID=PATH."""
+    found = {}
+    rv = work / "raw_videos"
+    cands = [(p.stem, p) for p in sorted(rv.glob("*")) if p.suffix.lower() in VIDEO_EXTS] if rv.is_dir() else []
+    for item in extra:
+        vid, sep, path = item.partition("=")
+        if not sep or not SAFE_ID.match(vid):
+            raise SystemExit(f"--video expects ID=PATH with a safe ID, got {item!r}")
+        cands.append((vid, _repo_path(path, root)))
+    for vid, p in cands:
+        info = probe_video(p)
+        found[vid] = {"video_path": _rel(p), "match_id": vid, "analyzed": False,
+                      "fps": info.get("fps") or 25.0, "fps_probed": bool(info.get("fps")),
+                      "duration_sec": info.get("duration_sec"), "width": info.get("width"),
+                      "height": info.get("height"), "exists": p.is_file()}
+    return found
+
+
+def load_manual_clips(path: Path, videos: dict) -> list[dict]:
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if isinstance(raw, dict):
+        raw = raw.get("manual_clips", [])
+    out = []
+    for c in raw:
+        c = dict(c)
+        c.setdefault("source", "manual")
+        c.setdefault("kind", "shot" if c.get("impact_sec") is not None else "rally")
+        v = videos.get(c.get("match_id") or "")
+        if v and not c.get("video_path"):
+            c["video_path"] = v["video_path"]
+        if c["kind"] == "shot":
+            c.setdefault("stroke_group", "unknown")
+        out.append(c)
+    return out
+
+
+def validate_index(idx: dict) -> list[str]:
+    """Return a list of problems (empty when the index is usable by the viewer)."""
+    errs = []
+    if idx.get("schema_version") != SCHEMA_VERSION:
+        errs.append(f"schema_version must be {SCHEMA_VERSION}")
+    seen = set()
+    for i, c in enumerate(idx.get("clips", [])):
+        cid = c.get("clip_id")
+        where = f"clip[{i}] {cid}"
+        if not isinstance(cid, str) or not SAFE_ID.match(cid):
+            errs.append(f"{where}: bad clip_id")
+        elif cid in seen:
+            errs.append(f"{where}: duplicate clip_id")
+        seen.add(cid)
+        if c.get("kind") not in KINDS:
+            errs.append(f"{where}: kind must be one of {KINDS}")
+        if c.get("source") not in SOURCES:
+            errs.append(f"{where}: source must be one of {SOURCES}")
+        vp = c.get("video_path")
+        if not isinstance(vp, str) or not vp or vp.startswith("/") or ".." in Path(vp).parts or "\\" in vp:
+            errs.append(f"{where}: video_path must be repo-relative without '..'")
+        try:
+            st, en = float(c["start_sec"]), float(c["end_sec"])
+            if not (math.isfinite(st) and math.isfinite(en) and 0 <= st < en):
+                errs.append(f"{where}: need 0 <= start_sec < end_sec")
+            imp = c.get("impact_sec")
+            if c.get("kind") == "shot" and c.get("source") == "stage4" and imp is None:
+                errs.append(f"{where}: stage4 shot needs impact_sec")
+            if imp is not None and not (st - 1e-6 <= float(imp) <= en + 1e-6):
+                errs.append(f"{where}: impact_sec outside the window")
+        except (KeyError, TypeError, ValueError):
+            errs.append(f"{where}: start_sec/end_sec missing or not numbers")
+        if not c.get("match_id"):
+            errs.append(f"{where}: match_id missing")
+    return errs
 
 
 def _safe_out(path: Path, root: Path) -> Path:
@@ -378,6 +514,10 @@ def parse_args(argv=None):
     ap.add_argument("--rally-pad", type=float, default=0.5, help="padding around rally windows (default 0.5)")
     ap.add_argument("--clamp-to-rally", action="store_true", help="keep shot clips inside their rally window")
     ap.add_argument("--best-fraction", type=float, default=0.15, help="top fraction marked is_best (default 0.15)")
+    ap.add_argument("--video", action="append", metavar="ID=PATH",
+                    help="register an extra (un-analysed) video for manual clips; repeatable")
+    ap.add_argument("--manual-clips", metavar="FILE",
+                    help="JSON list (or annotations.json) of manual clips to merge into the index")
     ap.add_argument("--out", default="work/clip_studio/clip_index.json", help="output path (must be under work/)")
     ap.add_argument("--self-test", action="store_true", help="run a synthetic self-test and exit")
     return ap.parse_args(argv)
@@ -392,6 +532,10 @@ def self_test() -> int:
         (work / "rallies").mkdir(parents=True)
         (work / "raw_videos").mkdir(parents=True)
         (work / "raw_videos" / "M1.mp4").write_bytes(b"")
+        (work / "raw_videos" / "NEW_1080p.mp4").write_bytes(b"")
+        (work / "manual.json").write_text(json.dumps({"manual_clips": [
+            {"clip_id": "manual_NEW_1080p_0001", "match_id": "NEW_1080p", "player_id": "hero",
+             "start_sec": 10.0, "end_sec": 12.5, "impact_sec": 11.2, "label": "手動"}]}))
         (work / "rallies" / "M1_rallies.json").write_text(json.dumps({
             "video_path": "work/raw_videos/M1.mp4",
             "video_meta": {"fps": 25.0, "duration_sec": 100.0, "width": 1920, "height": 1080},
@@ -418,7 +562,7 @@ def self_test() -> int:
         (work / "form_clips" / "M1" / "form_clips_manifest.json").write_text(json.dumps(
             {"clips": [{"clip_id": "M1_s1_r002_b01_jump_smash", "rally_id": 2, "ball_round": 1,
                         "clip_path": "work/form_clips/M1/x.mp4", "category": "jump_smash", "category_ja": "ジャンピングスマッシュ"}]}))
-        args = parse_args(["--work", str(work)])
+        args = parse_args(["--work", str(work), "--manual-clips", str(work / "manual.json")])
         global REPO_ROOT
         saved, REPO_ROOT = REPO_ROOT, root
         try:
@@ -427,15 +571,15 @@ def self_test() -> int:
             idx2 = build_index(work, root, args2)
         finally:
             REPO_ROOT = saved
-        shots = [c for c in idx["clips"] if c["kind"] == "shot"]
-        rallies = [c for c in idx["clips"] if c["kind"] == "rally"]
+        shots = [c for c in idx["clips"] if c["kind"] == "shot" and c["source"] == "stage4"]
+        rallies = [c for c in idx["clips"] if c["kind"] == "rally" and c["source"] == "stage4"]
         checks = {
             "shot count": len(shots) == 13,
             "rally count": len(rallies) == 2,
             "first shot clamped at 0": shots[0]["start_sec"] == 0.0,
             "window = impact-1.2..+1.0": abs(shots[2]["start_sec"] - (shots[2]["impact_sec"] - 1.2)) < 1e-6
                                           and abs(shots[2]["end_sec"] - (shots[2]["impact_sec"] + 1.0)) < 1e-6,
-            "end clamped to duration": all(c["end_sec"] <= 100.0 for c in idx["clips"]),
+            "end clamped to duration": all(c["end_sec"] <= 100.0 for c in shots + rallies),
             "clamp-to-rally": min(c["start_sec"] for c in idx2["clips"] if c["kind"] == "shot" and c["rally_id"] == 2) >= 19.5,
             "stroke groups": {c["stroke_group"] for c in shots} == {"serve", "lob", "smash", "drive", "unknown"},
             "jump smash flag": sum(c["is_jump_smash"] for c in shots) == 1,
@@ -447,6 +591,16 @@ def self_test() -> int:
             "focus player": rallies[0]["player_id"] == "hero",
             "relative video path": shots[0]["video_path"] == "work/raw_videos/M1.mp4",
             "json serialisable": bool(json.dumps(idx, ensure_ascii=False)),
+            "un-analysed video listed": idx["videos"].get("NEW_1080p", {}).get("analyzed") is False
+                                        and idx["videos"]["M1"]["analyzed"] is True,
+            "manual clip merged": any(c["clip_id"] == "manual_NEW_1080p_0001" and c["source"] == "manual"
+                                      and c["video_path"] == "work/raw_videos/NEW_1080p.mp4" for c in idx["clips"]),
+            "validation clean": validate_index(idx) == [],
+            "validation catches bad clips": len(validate_index({"schema_version": SCHEMA_VERSION, "clips": [
+                {"clip_id": "a", "kind": "shot", "source": "stage4", "match_id": "M1", "video_path": "../x.mp4",
+                 "start_sec": 3, "end_sec": 2, "impact_sec": None},
+                {"clip_id": "a", "kind": "x", "source": "y", "match_id": "", "video_path": "/abs.mp4",
+                 "start_sec": "a", "end_sec": 1}]})) >= 8,
         }
         try:
             _safe_out(Path("/tmp/x.json"), root)
@@ -474,6 +628,9 @@ def main(argv=None) -> int:
     for m, info in idx["matches"].items():
         print(f"{m}: {info['n_shots']} shots, {info['n_rallies']} rallies, "
               f"{info['n_avatar_linked_shots']} avatar-linked, video={'ok' if info['video_exists'] else 'MISSING'}")
+    for vid, v in idx["videos"].items():
+        if not v["analyzed"]:
+            print(f"{vid}: un-analysed video (manual clips only), fps={v['fps']}, exists={v['exists']}")
     g = Counter(c["stroke_group"] for c in idx["clips"] if c["kind"] == "shot")
     print("stroke groups:", dict(g.most_common()))
     print(f"wrote {_rel(out)} ({out.stat().st_size / 1024:.0f} KiB, {len(idx['clips'])} clips)")

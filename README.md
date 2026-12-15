@@ -203,6 +203,29 @@ python3 pipelines/cv/scripts/qa_anomaly_flagger.py --input work/stage4/LD_2012_O
 
 3D 再生は `python3 -m http.server 8000` の上で `http://localhost:8000/sim/viewer/index.html?replay=/work/stage4/LD_2012_OG_F/out/replay_LD_2012_OG_F.json` を開きます。
 
+#### Clip Studio（試合動画の分析用クリップビューワー）
+
+Stage 4 の出力から、ショット単位・ラリー単位の「仮想プレイリスト」を作ります。動画は複製せず、元の試合 MP4 と `start_sec`〜`end_sec` の区間だけを持ちます。これを `sim/viewer/clip_studio.html` で次のように使えます。
+
+- 絞り込み：スマッシュ集、カット集、ベストラリー集、フェイント集など
+- 連続再生
+- 0.1〜1.0 倍のスロー、コマ送り、インパクトへのジャンプ、A–B ループ
+- タグ・★・メモの付与と、手動でのクリップ登録
+
+```bash
+python3 pipelines/cv/scripts/build_clip_index.py        # -> work/clip_studio/clip_index.json（--pre/--post で打点前後の秒数）
+python3 scripts/serve_viewer.py                         # 127.0.0.1:8778（Range 対応・注釈 API）
+# http://127.0.0.1:8778/sim/viewer/clip_studio.html  （?preset=smash|cut|best|feint&player=lin_dan 等）
+```
+
+`scripts/serve_viewer.py` の動作は次のとおりです。
+
+- 長い MP4 を途中から読み込めるよう、HTTP `Range`（206）に対応しています。
+- タグ・★評価・メモ・手動クリップは `work/clip_studio/annotations.json` だけに保存します。同じオリジンからの JSON しか受け付けず、`work/clip_studio/` の外には書き込みません。
+- API が使えない環境（`http.server` など）では、ブラウザ内に保存します。エクスポート／インポートで受け渡してください。
+
+Stage 4 で解析していない動画（例：`WSX-2015-JO-SF`）にも、全編を開いて手動でクリップを登録できます。`--manual-clips work/clip_studio/annotations.json` を付けると、手動クリップをインデックスに取り込みます。
+
 ### 5. QA 異常検知・レビューフロー
 
 CV パイプライン出力（1ラリー単位の JSON または集約 JSON）に対し、空力残差・欠損率・非物理的速度ジャンプ・骨格信頼度から異常スコアを算出し、上位 N% を人手レビュー用キューとして出力します。出力したキューは `pipelines/cv/qa_viewer/index.html` で視覚的にレビューできます。
@@ -273,6 +296,7 @@ badminton-analysis/
 │   │   │   ├── README.md                      # QA ビューワ利用ガイド
 │   │   │   └── index.html                     # CV 出力・異常キュー用ブラウザ QA ビューワ
 │   │   └── scripts/
+│   │       ├── build_clip_index.py            # Clip Studio 用インデックス（ショット／ラリー区間・球種・初速・アバター紐づけ）
 │   │       ├── build_colab_bundle.py          # ラリー単位クリップ + manifest の Colab 受け渡しバンドル作成
 │   │       ├── court_calibration.py           # コートランドマーク + 白線精密化による放送カメラ校正（K, R, t）
 │   │       ├── detect_players_yolo.py         # YOLOv8-Pose 選手検出・コート平面位置・主画角スコア
@@ -289,7 +313,8 @@ badminton-analysis/
 │       ├── policy_spec.md                     # 戦術・模倣学習方策仕様書
 │       └── train_policy_bc.py                 # 時代条件付き模倣学習（BC + KL正則化）トレーナー
 ├── scripts/
-│   └── run_e2e_smoke.py                       # リポジトリ全体 End-to-End スモークテスト（9項目）
+│   ├── run_e2e_smoke.py                       # リポジトリ全体 End-to-End スモークテスト（11項目）
+│   └── serve_viewer.py                        # ビューア用ローカルサーバ（Range 対応・Clip Studio 注釈 API）
 └── sim/
     ├── ARCHITECTURE.md                        # 3D 試合シミュレータ 3段階アーキテクチャ設計書
     ├── engine/
@@ -301,5 +326,6 @@ badminton-analysis/
     └── viewer/
         ├── index.html                         # Three.js / WebGL 3D リプレイビューワ（SMPL-24 骨格対応）
         ├── form_studio.html                   # 3D Form Studio（GVHMR 骨格の 360° 比較）
-        └── avatar_studio.html                 # 3DGS アバター再生（Three.js 0.180 + Spark 2.4 スキニング、データは work/）
+        ├── avatar_studio.html                 # 3DGS アバター再生（Three.js 0.180 + Spark 2.4 スキニング、データは work/）
+        └── clip_studio.html                   # 試合動画の分析用クリップビューワー（球種別集・連続再生・スロー・タグ付け）
 ```
