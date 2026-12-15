@@ -1,6 +1,6 @@
 # badminton-analysis
 
-王適嫻（Wang Shixian）および林丹（Lin Dan）の競技データ・一次資料・試合映像を体系的に収集・解析し、最終的に **3D試合シミュレーション（デジタルツイン）** レベルの理解と再現を目指すプロジェクトリポジトリです。
+王適嫻（Wang Shixian）・林丹（Lin Dan）・安洗瑩（An Se-young）の競技データ・一次資料・試合映像を体系的に収集・解析し、最終的に **3D試合シミュレーション（デジタルツイン）** レベルの理解と再現を目指すプロジェクトリポジトリです。
 
 ## 4層アーキテクチャ
 
@@ -326,6 +326,13 @@ badminton-analysis/
 │   └── schema/
 │       └── shuttleset_3d_schema.json          # ShuttleSet-3D JSON Schema
 ├── players/
+│   ├── an_seyoung/
+│   │   ├── era_parameters_prior.json          # 安洗瑩：時代別方策パラメータ事前分布（2024/2026、literature_anchors に出典つき数値）
+│   │   ├── knowledge_base.jsonl               # 安洗瑩：構造化戦術・技術ナレッジベース（JSONL）
+│   │   ├── literature_and_sources.md          # 論文・記事・映像ソース（確認日と食い違いの注記つき）
+│   │   ├── match_catalog.csv                  # 解析用公式フルマッチ 6 試合
+│   │   ├── profile.md                         # 選手・時代別技術プロファイル（王適嫻との比較軸）
+│   │   └── tactical_playbook.md               # 安洗瑩：戦術プレイブック
 │   ├── lin_dan/
 │   │   ├── era_parameters_prior.json          # 林丹：時代別方策パラメータ事前分布（2008/2012/2016）
 │   │   ├── knowledge_base.jsonl               # 林丹：構造化戦術・技術ナレッジベース（JSONL）
