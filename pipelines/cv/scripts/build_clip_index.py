@@ -1,0 +1,484 @@
+#!/usr/bin/env python3
+"""Build the Clip Studio index: virtual playlists over the original match MP4s.
+
+Clips are never cut out of the video. Each clip is just ``video_path`` plus a
+``start_sec``..``end_sec`` window, so the viewer (``sim/viewer/clip_studio.html``)
+can filter, chain and slow-play them straight from the source file.
+
+Two kinds of clip are written:
+
+* ``shot``  -- one per Stage 4 shot record, ``impact - pre`` .. ``impact + post``
+* ``rally`` -- one per segmented rally (``work/rallies/<match>_rallies.json``)
+
+Inputs per match (auto-discovered under ``work/``):
+
+* ``work/stage4/<match>/<stage4-subdir>/shuttleset_3d.jsonl``  shot records
+* ``work/rallies/<match>_rallies.json``                       rally windows + video
+* ``work/form_clips/<match>/form_clips_manifest.json``        (optional) GVHMR clips
+* ``work/avatar_lhmpp/web/manifest.json``                     (optional) avatar clips
+
+Output: ``work/clip_studio/clip_index.json`` (never committed).
+
+Usage::
+
+    python3 pipelines/cv/scripts/build_clip_index.py
+    python3 pipelines/cv/scripts/build_clip_index.py --match LD_2012_OG_F --pre 1.5 --post 1.2
+    python3 pipelines/cv/scripts/build_clip_index.py --self-test
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import sys
+import tempfile
+from collections import Counter, defaultdict
+from datetime import datetime, timezone
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCHEMA_VERSION = "clip-index-v1"
+
+# Stage 4 stroke_type -> viewer stroke group (one group per "集")
+STROKE_GROUPS = {
+    "smash": ("smash", "スマッシュ"),
+    "drop": ("cut_drop", "カット・ドロップ"),
+    "clear": ("clear", "クリア"),
+    "lob": ("lob", "ロブ"),
+    "net_shot": ("net", "ネット"),
+    "push": ("push", "プッシュ"),
+    "drive": ("drive", "ドライブ"),
+    "short_service": ("serve", "サーブ"),
+    "long_service": ("serve", "サーブ"),
+}
+GROUP_LABELS = {
+    "smash": "スマッシュ", "cut_drop": "カット・ドロップ", "clear": "クリア", "lob": "ロブ",
+    "net": "ネット", "push": "プッシュ", "drive": "ドライブ", "serve": "サーブ", "unknown": "不明",
+}
+STROKE_LABELS = {
+    "smash": "スマッシュ", "drop": "ドロップ／カット", "clear": "クリア", "lob": "ロブ",
+    "net_shot": "ネットショット", "push": "プッシュ", "drive": "ドライブ",
+    "short_service": "ショートサーブ", "long_service": "ロングサーブ", "unknown": "不明",
+}
+PLAYER_LABELS = {
+    "lin_dan": "林丹", "lee_chong_wei": "李宗偉", "wang_shixian": "王適嫻", "li_xuerui": "李雪芮",
+}
+
+
+def stroke_group(stroke_type: str | None) -> str:
+    return STROKE_GROUPS.get(stroke_type or "", ("unknown", ""))[0]
+
+
+def _num(v, nd=3):
+    if v is None:
+        return None
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(f):
+        return None
+    return round(f, nd)
+
+
+def _rel(path: Path) -> str:
+    try:
+        return path.resolve().relative_to(REPO_ROOT).as_posix()
+    except ValueError:
+        return path.as_posix()
+
+
+def _repo_path(p: str | None, root: Path) -> Path | None:
+    if not p:
+        return None
+    q = Path(p)
+    return q if q.is_absolute() else root / q
+
+
+def discover_matches(work: Path, subdir: str) -> list[str]:
+    out = []
+    for d in sorted((work / "stage4").glob("*")):
+        if (d / subdir / "shuttleset_3d.jsonl").is_file() and (work / "rallies" / f"{d.name}_rallies.json").is_file():
+            out.append(d.name)
+    return out
+
+
+def load_shots(path: Path) -> list[dict]:
+    recs = []
+    with path.open(encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if line:
+                recs.append(json.loads(line))
+    return recs
+
+
+def load_avatar_links(work: Path, match_id: str) -> dict:
+    """(rally_id, ball_round) -> {avatar_clip_id, form_clip_path, category}."""
+    man = work / "form_clips" / match_id / "form_clips_manifest.json"
+    if not man.is_file():
+        return {}
+    avatar_ids = None
+    web = work / "avatar_lhmpp" / "web" / "manifest.json"
+    if web.is_file():
+        avatar_ids = {c["clip_id"] for c in json.loads(web.read_text(encoding="utf-8")).get("clips", [])}
+    links = {}
+    for c in json.loads(man.read_text(encoding="utf-8")).get("clips", []):
+        key = (int(c["rally_id"]), int(c["ball_round"]))
+        links[key] = {
+            "form_clip_id": c["clip_id"],
+            "form_clip_path": c.get("clip_path"),
+            "form_category": c.get("category"),
+            "form_category_ja": c.get("category_ja"),
+            "avatar_clip_id": c["clip_id"] if avatar_ids is None or c["clip_id"] in avatar_ids else None,
+        }
+    return links
+
+
+def focus_players(root: Path) -> set[str]:
+    d = root / "players"
+    return {p.name for p in d.iterdir() if p.is_dir()} if d.is_dir() else set()
+
+
+def shot_metrics(r: dict) -> dict:
+    phys = r.get("shuttle_physics_3d") or {}
+    kin = r.get("player_kinematics_3d") or {}
+    hit = phys.get("hit_pos_3d") or [None, None, None]
+    land = phys.get("landing_pos_3d")
+    com = kin.get("com_pos_3d") or [None, None, None]
+    return {
+        "init_speed_mps": _num(phys.get("init_speed_mps"), 2),
+        "init_speed_kmh": _num(phys["init_speed_mps"] * 3.6, 1) if phys.get("init_speed_mps") is not None else None,
+        "launch_angle_deg": _num(phys.get("launch_angle_deg"), 1),
+        "hit_height_m": _num(hit[2], 3),
+        "hit_height_code": r.get("hit_height"),
+        "apex_height_m": _num(phys.get("apex_height_m"), 3),
+        "flight_duration_ms": _num(phys.get("flight_duration_ms"), 0),
+        "hit_pos_3d": [_num(v) for v in hit] if phys.get("hit_pos_3d") else None,
+        "landing_pos_3d": [_num(v) for v in land] if land else None,
+        "com_height_m": _num(com[2], 3),
+        "balance_score": _num(kin.get("balance_score"), 3),
+        "is_jump_stroke": kin.get("is_jump_stroke"),
+        "split_step_offset_ms": _num(kin.get("split_step_offset_ms"), 0),
+        "backhand": r.get("backhand"),
+        "aroundhead": r.get("aroundhead"),
+    }
+
+
+def build_match(work: Path, root: Path, match_id: str, args, focus: set[str]) -> tuple[dict, list[dict]]:
+    rally_doc = json.loads((work / "rallies" / f"{match_id}_rallies.json").read_text(encoding="utf-8"))
+    meta = rally_doc.get("video_meta") or {}
+    fps = float(meta.get("fps") or 25.0)
+    duration = float(meta.get("duration_sec") or 0.0) or None
+    video = _repo_path(rally_doc.get("video_path"), root)
+    if video is None or not video.is_file():
+        print(f"[warn] {match_id}: video not found ({rally_doc.get('video_path')})", file=sys.stderr)
+    shots = load_shots(work / "stage4" / match_id / args.stage4_subdir / "shuttleset_3d.jsonl")
+    links = load_avatar_links(work, match_id)
+    rallies = {int(r["rally_index"]): r for r in rally_doc.get("rallies", [])}
+    by_rally = defaultdict(list)
+    for s in shots:
+        by_rally[int(s["rally_id"])].append(s)
+    for v in by_rally.values():
+        v.sort(key=lambda s: (int(s.get("ball_round") or 0), float(s.get("time_sec") or 0)))
+
+    players = sorted({s["player_id"] for s in shots} | {s.get("opponent_id") for s in shots if s.get("opponent_id")})
+    focus_here = [p for p in players if p in focus]
+    video_rel = _rel(video) if video else rally_doc.get("video_path")
+
+    def clamp(t: float) -> float:
+        t = max(0.0, t)
+        return min(t, duration) if duration else t
+
+    clips: list[dict] = []
+    linked = 0
+    # ---- shot clips
+    for rid, seq in sorted(by_rally.items()):
+        rally = rallies.get(rid)
+        n = len(seq)
+        for i, s in enumerate(seq):
+            impact = (float(s["frame_num"]) / fps) if s.get("frame_num") is not None else float(s["time_sec"])
+            start, end = clamp(impact - args.pre), clamp(impact + args.post)
+            if args.clamp_to_rally and rally:
+                start = max(start, float(rally["start_sec"]) - args.rally_pad)
+                end = min(end, float(rally["end_sec"]) + args.rally_pad)
+            if end - start < 0.2:
+                continue
+            br = int(s.get("ball_round") or 0)
+            link = links.get((rid, br), {})
+            linked += bool(link.get("avatar_clip_id"))
+            prev_s = seq[i - 1] if i > 0 else None
+            next_s = seq[i + 1] if i + 1 < n else None
+            st = s.get("stroke_type") or "unknown"
+            g = stroke_group(st)
+            jump = bool((s.get("player_kinematics_3d") or {}).get("is_jump_stroke"))
+            qa = s.get("qa_flags") or {}
+            clips.append({
+                "clip_id": f"{match_id}_s{s.get('set_id')}_r{rid:03d}_b{br:02d}",
+                "kind": "shot",
+                "player_id": s["player_id"],
+                "opponent_id": s.get("opponent_id"),
+                "match_id": match_id,
+                "set_id": s.get("set_id"),
+                "rally_id": rid,
+                "ball_round": br,
+                "video_path": video_rel,
+                "start_sec": round(start, 3),
+                "end_sec": round(end, 3),
+                "impact_sec": round(impact, 3),
+                "impact_frame": s.get("frame_num"),
+                "player_side": s.get("player_side"),
+                "stroke_type": st,
+                "stroke_type_ja": STROKE_LABELS.get(st, st),
+                "stroke_type_confidence": _num(s.get("stroke_type_confidence"), 2),
+                "stroke_group": g,
+                "stroke_group_ja": GROUP_LABELS.get(g, g),
+                "is_jump_smash": g == "smash" and jump,
+                "metrics": shot_metrics(s),
+                "context": {
+                    "shot_index": i + 1,
+                    "rally_shots": n,
+                    "is_rally_first": i == 0,
+                    "is_rally_last": i + 1 == n,
+                    "prev_stroke_type": prev_s.get("stroke_type") if prev_s else None,
+                    "next_stroke_type": next_s.get("stroke_type") if next_s else None,
+                },
+                "qa": {"review_status": qa.get("review_status"), "anomaly_score": _num(qa.get("anomaly_score"), 4),
+                       "flags": qa.get("flags") or []},
+                "avatar_clip_id": link.get("avatar_clip_id"),
+                "form_clip_path": link.get("form_clip_path"),
+                "form_category": link.get("form_category"),
+                "form_category_ja": link.get("form_category_ja"),
+            })
+
+    # ---- rally clips
+    rally_clips = []
+    for rid, r in sorted(rallies.items()):
+        seq = by_rally.get(rid, [])
+        start = clamp(float(r["start_sec"]) - args.rally_pad)
+        end = clamp(float(r["end_sec"]) + args.rally_pad)
+        groups = Counter(stroke_group(s.get("stroke_type")) for s in seq)
+        per_player = Counter(s["player_id"] for s in seq)
+        speeds = [s["shuttle_physics_3d"]["init_speed_mps"] for s in seq
+                  if (s.get("shuttle_physics_3d") or {}).get("init_speed_mps") is not None]
+        jumps = sum(1 for s in seq if (s.get("player_kinematics_3d") or {}).get("is_jump_stroke"))
+        last = seq[-1] if seq else None
+        avatar_ids = sorted({links[(rid, int(s.get("ball_round") or 0))]["avatar_clip_id"]
+                             for s in seq if links.get((rid, int(s.get("ball_round") or 0)), {}).get("avatar_clip_id")})
+        rally_clips.append({
+            "clip_id": f"{match_id}_rally_{rid:03d}",
+            "kind": "rally",
+            "player_id": focus_here[0] if focus_here else None,
+            "players": players,
+            "match_id": match_id,
+            "set_id": seq[0].get("set_id") if seq else None,
+            "rally_id": rid,
+            "video_path": video_rel,
+            "start_sec": round(start, 3),
+            "end_sec": round(end, 3),
+            "impact_sec": None,
+            "rally": {
+                "n_shots": len(seq),
+                "duration_sec": _num(float(r["end_sec"]) - float(r["start_sec"]), 2),
+                "shots_by_group": dict(groups),
+                "shots_by_player": dict(per_player),
+                "n_smash": groups.get("smash", 0),
+                "n_jump": jumps,
+                "max_speed_mps": _num(max(speeds), 2) if speeds else None,
+                "mean_speed_mps": _num(sum(speeds) / len(speeds), 2) if speeds else None,
+                "last_shot_player": last["player_id"] if last else None,
+                "last_stroke_type": last.get("stroke_type") if last else None,
+                "court_visibility_score": _num(r.get("court_visibility_score"), 3),
+            },
+            "avatar_clip_ids": avatar_ids,
+        })
+
+    # "best rally" score: length, pace and attacking content, rank-normalised within the match
+    def pct_rank(vals):
+        order = sorted(vals)
+        n = len(order)
+        return [0.0 if n <= 1 else order.index(v) / (n - 1) for v in vals]
+
+    if rally_clips:
+        keys = [
+            [c["rally"]["n_shots"] for c in rally_clips],
+            [c["rally"]["duration_sec"] or 0 for c in rally_clips],
+            [c["rally"]["n_smash"] + c["rally"]["n_jump"] for c in rally_clips],
+            [c["rally"]["max_speed_mps"] or 0 for c in rally_clips],
+        ]
+        weights = [0.35, 0.25, 0.25, 0.15]
+        ranks = [pct_rank(k) for k in keys]
+        for i, c in enumerate(rally_clips):
+            score = sum(w * rk[i] for w, rk in zip(weights, ranks))
+            c["rally"]["highlight_score"] = round(100 * score, 1)
+        top = sorted(rally_clips, key=lambda c: -c["rally"]["highlight_score"])
+        cut = max(1, round(len(top) * args.best_fraction))
+        for j, c in enumerate(top):
+            c["rally"]["highlight_rank"] = j + 1
+            c["rally"]["is_best"] = j < cut
+    clips.extend(rally_clips)
+
+    match_info = {
+        "match_id": match_id,
+        "video_path": video_rel,
+        "video_exists": bool(video and video.is_file()),
+        "fps": fps,
+        "duration_sec": duration,
+        "width": meta.get("width"),
+        "height": meta.get("height"),
+        "players": players,
+        "focus_players": focus_here,
+        "n_shots": sum(1 for c in clips if c["kind"] == "shot"),
+        "n_rallies": len(rally_clips),
+        "n_avatar_linked_shots": linked,
+        "stage4_source": _rel(work / "stage4" / match_id / args.stage4_subdir / "shuttleset_3d.jsonl"),
+    }
+    return match_info, clips
+
+
+def build_index(work: Path, root: Path, args) -> dict:
+    matches = args.match or discover_matches(work, args.stage4_subdir)
+    if not matches:
+        raise SystemExit(f"no Stage 4 matches found under {work}/stage4/*/{args.stage4_subdir}")
+    focus = focus_players(root)
+    out = {
+        "schema_version": SCHEMA_VERSION,
+        "generated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "config": {"pre_sec": args.pre, "post_sec": args.post, "rally_pad_sec": args.rally_pad,
+                   "clamp_to_rally": args.clamp_to_rally, "best_fraction": args.best_fraction,
+                   "stage4_subdir": args.stage4_subdir},
+        "labels": {"stroke_group": GROUP_LABELS, "stroke_type": STROKE_LABELS, "player": PLAYER_LABELS},
+        "matches": {},
+        "clips": [],
+    }
+    for m in matches:
+        info, clips = build_match(work, root, m, args, focus)
+        out["matches"][m] = info
+        out["clips"].extend(clips)
+    return out
+
+
+def _safe_out(path: Path, root: Path) -> Path:
+    p = path if path.is_absolute() else root / path
+    p = p.resolve()
+    work = (root / "work").resolve()
+    if p != work and work not in p.parents:
+        raise SystemExit(f"refusing to write outside work/: {p}")
+    return p
+
+
+def parse_args(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--work", default=str(REPO_ROOT / "work"), help="work/ directory (default: repo work/)")
+    ap.add_argument("--match", action="append", help="match_id (repeatable; default: auto-discover)")
+    ap.add_argument("--stage4-subdir", default="out", help="Stage 4 output sub-directory (default: out)")
+    ap.add_argument("--pre", type=float, default=1.2, help="seconds before impact for shot clips (default 1.2)")
+    ap.add_argument("--post", type=float, default=1.0, help="seconds after impact for shot clips (default 1.0)")
+    ap.add_argument("--rally-pad", type=float, default=0.5, help="padding around rally windows (default 0.5)")
+    ap.add_argument("--clamp-to-rally", action="store_true", help="keep shot clips inside their rally window")
+    ap.add_argument("--best-fraction", type=float, default=0.15, help="top fraction marked is_best (default 0.15)")
+    ap.add_argument("--out", default="work/clip_studio/clip_index.json", help="output path (must be under work/)")
+    ap.add_argument("--self-test", action="store_true", help="run a synthetic self-test and exit")
+    return ap.parse_args(argv)
+
+
+def self_test() -> int:
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td).resolve()
+        work = root / "work"
+        (root / "players" / "hero").mkdir(parents=True)
+        (work / "stage4" / "M1" / "out").mkdir(parents=True)
+        (work / "rallies").mkdir(parents=True)
+        (work / "raw_videos").mkdir(parents=True)
+        (work / "raw_videos" / "M1.mp4").write_bytes(b"")
+        (work / "rallies" / "M1_rallies.json").write_text(json.dumps({
+            "video_path": "work/raw_videos/M1.mp4",
+            "video_meta": {"fps": 25.0, "duration_sec": 100.0, "width": 1920, "height": 1080},
+            "rallies": [{"rally_index": 1, "start_sec": 0.2, "end_sec": 6.0},
+                        {"rally_index": 2, "start_sec": 20.0, "end_sec": 40.0}],
+        }))
+        recs = []
+        def rec(rid, br, t, st, pid, speed, jump=False):
+            return {"match_id": "M1", "set_id": 1, "rally_id": rid, "ball_round": br, "frame_num": round(t * 25),
+                    "time_sec": t, "player_id": pid, "opponent_id": "rival" if pid == "hero" else "hero",
+                    "player_side": "near", "stroke_type": st, "stroke_type_confidence": 0.8, "hit_height": 1,
+                    "shuttle_physics_3d": {"hit_pos_3d": [0, -5, 2.5], "init_speed_mps": speed,
+                                           "launch_angle_deg": -10, "landing_pos_3d": [0, 5, 0]},
+                    "player_kinematics_3d": {"com_pos_3d": [0, -5, 0.9], "balance_score": 0.9, "is_jump_stroke": jump},
+                    "qa_flags": {"review_status": "auto_accepted", "anomaly_score": 0.01, "flags": []}}
+        recs.append(rec(1, 1, 0.5, "short_service", "hero", 10))
+        recs.append(rec(1, 2, 1.5, "lob", "rival", 15))
+        for k in range(10):
+            recs.append(rec(2, k + 1, 21 + k * 1.5, "smash" if k % 3 == 0 else "drive",
+                            "hero" if k % 2 == 0 else "rival", 60 if k % 3 == 0 else 25, jump=k == 0))
+        recs.append(rec(2, 11, 39.9, "unknown", "rival", None))
+        (work / "stage4" / "M1" / "out" / "shuttleset_3d.jsonl").write_text("\n".join(json.dumps(r) for r in recs))
+        (work / "form_clips" / "M1").mkdir(parents=True)
+        (work / "form_clips" / "M1" / "form_clips_manifest.json").write_text(json.dumps(
+            {"clips": [{"clip_id": "M1_s1_r002_b01_jump_smash", "rally_id": 2, "ball_round": 1,
+                        "clip_path": "work/form_clips/M1/x.mp4", "category": "jump_smash", "category_ja": "ジャンピングスマッシュ"}]}))
+        args = parse_args(["--work", str(work)])
+        global REPO_ROOT
+        saved, REPO_ROOT = REPO_ROOT, root
+        try:
+            idx = build_index(work, root, args)
+            args2 = parse_args(["--work", str(work), "--clamp-to-rally"])
+            idx2 = build_index(work, root, args2)
+        finally:
+            REPO_ROOT = saved
+        shots = [c for c in idx["clips"] if c["kind"] == "shot"]
+        rallies = [c for c in idx["clips"] if c["kind"] == "rally"]
+        checks = {
+            "shot count": len(shots) == 13,
+            "rally count": len(rallies) == 2,
+            "first shot clamped at 0": shots[0]["start_sec"] == 0.0,
+            "window = impact-1.2..+1.0": abs(shots[2]["start_sec"] - (shots[2]["impact_sec"] - 1.2)) < 1e-6
+                                          and abs(shots[2]["end_sec"] - (shots[2]["impact_sec"] + 1.0)) < 1e-6,
+            "end clamped to duration": all(c["end_sec"] <= 100.0 for c in idx["clips"]),
+            "clamp-to-rally": min(c["start_sec"] for c in idx2["clips"] if c["kind"] == "shot" and c["rally_id"] == 2) >= 19.5,
+            "stroke groups": {c["stroke_group"] for c in shots} == {"serve", "lob", "smash", "drive", "unknown"},
+            "jump smash flag": sum(c["is_jump_smash"] for c in shots) == 1,
+            "avatar link": shots[2]["avatar_clip_id"] == "M1_s1_r002_b01_jump_smash"
+                           and rallies[1]["avatar_clip_ids"] == ["M1_s1_r002_b01_jump_smash"],
+            "rally stats": rallies[1]["rally"]["n_shots"] == 11 and rallies[1]["rally"]["n_smash"] == 4,
+            "best rally": rallies[1]["rally"]["is_best"] and rallies[1]["rally"]["highlight_rank"] == 1,
+            "context last": shots[-1]["context"]["is_rally_last"] and shots[-1]["context"]["prev_stroke_type"] == "smash",
+            "focus player": rallies[0]["player_id"] == "hero",
+            "relative video path": shots[0]["video_path"] == "work/raw_videos/M1.mp4",
+            "json serialisable": bool(json.dumps(idx, ensure_ascii=False)),
+        }
+        try:
+            _safe_out(Path("/tmp/x.json"), root)
+            checks["refuse outside work/"] = False
+        except SystemExit:
+            checks["refuse outside work/"] = True
+    ok = all(checks.values())
+    for k, v in checks.items():
+        print(f"  [{'PASS' if v else 'FAIL'}] {k}")
+    print("self-test", "PASSED" if ok else "FAILED")
+    return 0 if ok else 1
+
+
+def main(argv=None) -> int:
+    args = parse_args(argv)
+    if args.self_test:
+        return self_test()
+    work = Path(args.work).resolve()
+    out = _safe_out(Path(args.out), REPO_ROOT)
+    idx = build_index(work, REPO_ROOT, args)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(idx, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, out)
+    for m, info in idx["matches"].items():
+        print(f"{m}: {info['n_shots']} shots, {info['n_rallies']} rallies, "
+              f"{info['n_avatar_linked_shots']} avatar-linked, video={'ok' if info['video_exists'] else 'MISSING'}")
+    g = Counter(c["stroke_group"] for c in idx["clips"] if c["kind"] == "shot")
+    print("stroke groups:", dict(g.most_common()))
+    print(f"wrote {_rel(out)} ({out.stat().st_size / 1024:.0f} KiB, {len(idx['clips'])} clips)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
