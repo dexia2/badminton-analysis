@@ -131,7 +131,11 @@
     <div id="filters">
       <h1>Clip Studio</h1>
       <div class="sub">試合動画の仮想プレイリスト（元 MP4 ＋ 区間）<span id="api-status" class="status"></span></div>
-      <div class="row" style="margin-top:8px">
+      <div class="grid2" style="margin-top:8px">
+        <div><label for="f-player">選手</label><select id="f-player"></select></div>
+        <div><label for="f-match">試合／動画</label><select id="f-match"></select></div>
+      </div>
+      <div class="row" style="margin-top:6px">
         <label for="f-kind" style="margin:0">粒度</label>
         <select id="f-kind" style="width:auto"><option value="shot">ショット</option><option value="rally">ラリー</option><option value="all">すべて</option></select>
         <button id="b-pattern" title="球種 × 切り口の件数表（クリックで再生）">パターン表</button>
@@ -144,8 +148,6 @@
       </details>
       <details id="d-more"><summary>その他の絞り込み</summary>
       <div class="grid2">
-        <div><label for="f-player">選手</label><select id="f-player"></select></div>
-        <div><label for="f-match">試合／動画</label><select id="f-match"></select></div>
         <div><label for="f-sort">並び順</label>
           <select id="f-sort">
             <option value="time">時系列</option><option value="speed">初速（速い順）</option>
@@ -1116,7 +1118,8 @@ function fillMatchSelect() {
   const vids = Object.entries(S.videos);
   const counts = {};
   for (const c of S.clips) counts[c.match_id] = (counts[c.match_id] || 0) + 1;
-  fillSelect($('f-match'), [['', 'すべて'], ...vids.map(([k, v]) => [k, `${k}${v.analyzed === false ? '（手動のみ）' : ''}・${counts[k] || 0}`])], S.filter.match);
+  const vlabel = (k, v) => `${v.title || k}${v.analyzed === false ? '（未解析・手動登録用）' : ''}（${counts[k] || 0}）`;
+  fillSelect($('f-match'), [['', 'すべての試合／動画'], ...vids.map(([k, v]) => [k, vlabel(k, v)])], S.filter.match);
   fillSelect($('m-video'), vids.map(([k, v]) => [k, `${k}${v.analyzed === false ? '（未解析）' : ''}${v.height ? ` ${v.height}p` : ''}`]), $('m-video').value || vids[0]?.[0]);
 }
 function wire() {
@@ -1125,7 +1128,9 @@ function wire() {
   for (const p of Object.keys(S.labels.player || {})) players.add(p);
   const focus = new Set(Object.values(S.index.matches || {}).flatMap((m) => m.focus_players || []));
   const plist = [...players].sort((a, b) => (focus.has(b) - focus.has(a)) || a.localeCompare(b));
-  fillSelect($('f-player'), [['', 'すべて'], ...plist.map((p) => [p, playerJA(p)])]);
+  const pcount = {};
+  for (const c of S.clips) if (c.kind === 'shot' && c.player_id) pcount[c.player_id] = (pcount[c.player_id] || 0) + 1;
+  fillSelect($('f-player'), [['', 'すべての選手'], ...plist.map((p) => [p, `${playerJA(p)}${focus.has(p) ? '' : '（対戦相手）'}・${pcount[p] || 0} 打`])]);
   fillSelect($('m-player'), [['', '（未指定）'], ...plist.map((p) => [p, playerJA(p)])]);
   fillSelect($('m-group'), [['', '（未指定）'], ...Object.keys(S.labels.stroke_group || {}).map((g) => [g, groupJA(g)])]);
   fillMatchSelect();
