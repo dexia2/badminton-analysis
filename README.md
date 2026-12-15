@@ -229,7 +229,7 @@ badminton-analysis/
 ├── docs/
 │   ├── public_datasets_inventory.md           # 公開データセット棚卸し（ShuttleSet / TrackNet 等）
 │   ├── roadmap.md                             # プロジェクト全体ロードマップ
-│   ├── gaussian_avatar_lhmpp_guide.md         # 3DGSアバター（LHM++ × GVHMR × Spark）調査ガイド（未検証）
+│   ├── gaussian_avatar_lhmpp_guide.md         # 3DGSアバター（LHM++ × GVHMR × Spark）調査ガイド（手順1〜4は検証済み）
 │   └── schema/
 │       └── shuttleset_3d_schema.json          # ShuttleSet-3D JSON Schema
 ├── players/
@@ -248,6 +248,11 @@ badminton-analysis/
 │       ├── profile.md                         # 選手・時代別技術プロファイル
 │       └── tactical_playbook.md               # 王適嫻：時代別戦術プレイブック
 ├── pipelines/
+│   ├── avatar/                                # LHM++ 3DGS アバター試作（出力は work/ のみ、公開しない）
+│   │   ├── README.md                          # 手順と Colab 環境の注意点
+│   │   ├── select_avatar_frames.py            # Stage-4 検出から入力フレーム（4方向・静止・鮮明）を自動選定
+│   │   ├── gvhmr_to_lhmpp_motion.py           # GVHMR incam → LHM++ 動きフォルダ（SMPL-X JSON・マスク・bbox）
+│   │   └── colab/                             # setup / 重み取得 / 人物切り抜き / 生成・比較動画スクリプト
 │   ├── corpus/
 │   │   ├── bilibili_audio_whisper.py          # Bilibili 音声取得（playurl + Range）・mlx-whisper 文字起こし
 │   │   ├── extract_structured_insights.py     # 字幕・論文要旨からの構造化知見抽出 CLI

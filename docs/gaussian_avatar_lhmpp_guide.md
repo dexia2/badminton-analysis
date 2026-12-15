@@ -2,10 +2,57 @@
 
 > **この文書について**
 > - Deep Research（2026-12-14）による調査レポートを整形して保存したもの。最終確認日：2026年12月14日。
-> - **まだ手元で検証していない。** 「要確認」と書かれた箇所に加え、版番号・API 名・Issue 番号・数値も、実装前に一次情報で確かめること。
+> - **ステップ 1〜4 は 2026-12-15 に手元で検証した**（下の「検証結果」節）。ステップ 5〜6（スキニングウェイトの書き出し、Spark での再生）と、そこで使う API 名・版番号はまだ検証していない。
 > - 調査前に確認済みだった前提：LHM++ 公式リポジトリ（aigc3d/LHM-plusplus、コードは Apache-2.0、LHMPP-700M、`to_gs_ply.py`、8 視点で VRAM 8 GB 以上）、Spark 2.0（World Labs、MIT、2026 年 4 月、LBS スキニングは実験的機能）。
 > - 生成したアバター・入力フレーム・PLY は `work/`（gitignore 済み）に置き、**公開しない**。このリポジトリは公開リポジトリである。
 > - 調査に使ったプロンプトは末尾の付録にある。
+
+## 検証結果（2026-12-15、ステップ 1〜4）
+
+LHM++ のコミット 906b5d9（2026-05-29）を Colab L4 で動かした。実際に使ったコードは `pipelines/avatar/` にある。以下の点で本文を訂正・補足する。
+
+- **ライセンス（検証済み）**
+  - 重み（`LICENSE_WEIGHT`）は CC BY-NC 4.0。
+  - EG3D 由来の部分（`LICENSE_NVIDIA`）は「研究・評価目的の非商用のみ」。
+  - 個人の非公開・非商用の利用は、どちらも禁じていない。
+  - LHMPP-Prior の 3 ファイルのライセンス（Issue #12）は、2026-12-15 時点で未回答。
+- **重みの入手（訂正）**
+  - LHMPP-Prior と LHMPP-Assets は HuggingFace の公式リポジトリ `3DAIGC/*` にもあり、数十秒で取れた。
+  - LHMPP-700M-PixelShuffle は ModelScope にしかない（HF のリポジトリは非公開）。サイズは 4.9 GB。
+  - ModelScope の `snapshot_download` は Colab から 1 ファイルあたり毎秒約 0.5 MB と遅い。HTTP の Range を使った並列取得と SHA-256 照合に切り替えた。
+  - このほか初回の推論時に DINOv2 の重み（1.1 GB、dl.fbaipublicfiles.com）を自動で取得する。
+- **環境（訂正）**
+  - 2026-12 の Colab は Ubuntu 24.04、nvcc 13.0、gcc 13。
+  - torch 2.3（cu121）の拡張ビルドには、CUDA 12.5 のツールキット（apt）と gcc 11 が必要だった。
+  - pytorch3d は依存パッケージ（fvcore と iopath）を先に入れる。
+  - gsplat は事前ビルド版の wheel（`1.4.0+pt23cu121`）に入れ替える。PyPI 版は初回実行時にコンパイルしようとして失敗する。
+  - micromamba ではなく uv で Python 3.10 の venv を作った。flash-attn 2.5.8 も入る。
+  - 手順は `pipelines/avatar/colab/setup_lhmpp.sh`。
+- **入力画像（補足）**
+  - 504×840（縦横比 5:3）の人物中心の切り抜き。公式サンプルは背景付きのままで、LHM++ は画像入力時に背景を除去しない。
+  - 背景除去は必須ではない。720p の王適嫻では、背景を残したほうが髪の色が自然だった。
+  - ラケットは YOLOv8-seg の人物マスクと BiRefNet を組み合わせて外せた。
+- **動きデータ（検証済み・訂正）**
+  - 必要なのは JSON だけではない。`<motion>/smplx_params/NNNNN.json` に加えて、次の 2 つがないと動かない（マスクのないフレームは読み飛ばされ、`bbox.json` がないと例外で止まる）。
+    - `<motion>/samurai_seg/NNNNN.png`（マスク）
+    - `<motion>/bbox/bbox.json`
+  - **`bbox.json` は `{stem: [cx, cy, w, h]}` で、箱の中心座標**（`core/structures/bbox.py` の `to_whwh`）。左上座標で書くと、描画範囲がずれて脚が切れる。
+  - `lhand_pose` と `rhand_pose` は `(15, 3)`。
+  - `expr` は JSON に入れなくてよい（読み込み時に 100 次元の 0 が入る）。表の「`(10,)`」は誤り。
+  - `pad_ratio`（0 なら補正なし）も読まれる。
+  - 変換は `pipelines/avatar/gvhmr_to_lhmpp_motion.py`。
+- **座標（検証済み）**
+  - `smpl_params_incam` と `K_fullimg` をそのまま入れると、LHM++ が姿勢を付けた点群は GVHMR の 3D 関節と数 cm で一致した。
+  - PixelShuffle モデルは体型（betas）を自分で予測する（`use_pred_shape_for_render`）。
+  - そのため骨盤位置を J_pelvis(b_gvhmr) − J_pelvis(b_avatar) だけずらす補正を入れた。補正量は 3〜4 cm。
+  - incam で動かす限り、Issue #30 の global↔incam 変換は不要。
+- **出力（検証済み）**
+  - 標準姿勢（T ポーズ）の PLY は 16 万点、10.4 MB。スキニングウェイトは含まない。
+  - 書き出しにかかる時間は、入力 1 枚で 3 秒、4 枚で 5 秒、8 枚で 8 秒。
+  - 描画は 1 クリップ（75 フレーム）あたり、ニューラル描画と 3DGS の 2 種類を合わせて 15〜22 秒。
+- **品質**
+  - 入力 1 枚だと背中の柄が消える。4 枚と 8 枚の差は小さい。
+  - 放送カメラ視点では、ニューラル描画と 3DGS のみの描画の差はほとんど見えない。
 
 ## 結論
 
@@ -235,9 +282,9 @@ LHM++ の推論コード群（`scripts/inference/to_gs_ply.py`、`app_inference.
 | `jaw_pose` | `(3,)` list[float] | ラジアン（軸角） | 無いので `[0.0, 0.0, 0.0]` で埋める | 口を閉じたニュートラル姿勢 |
 | `leye_pose` | `(3,)` list[float] | ラジアン（軸角） | `[0.0, 0.0, 0.0]` | 視線は正面 |
 | `reye_pose` | `(3,)` list[float] | ラジアン（軸角） | `[0.0, 0.0, 0.0]` | 視線は正面 |
-| `lhand_pose` | `(15, 3)`（要確認） | ラジアン（軸角） | 全要素 0.0（15 関節 × 3） | 公式サンプル JSON（`00014.json`）で `(15, 3)` か `(45,)` か要確認 |
-| `rhand_pose` | `(15, 3)`（要確認） | ラジアン（軸角） | 全要素 0.0（15 関節 × 3） | 同上。SMPL-X の `flat_hand_mean=False` ではゼロが自然な開いた手になる |
-| `expr` | `(10,)`（要確認） | 無次元（表情係数） | 全要素 0.0 | 次元数（10 か 50 か）は公式サンプル JSON で要確認 |
+| `lhand_pose` | `(15, 3)`（検証済み） | ラジアン（軸角） | 全要素 0.0（15 関節 × 3） | `smplx_voxel_skinning.py` が `(B, 15, 3)` として 55 関節に連結する |
+| `rhand_pose` | `(15, 3)`（検証済み） | ラジアン（軸角） | 全要素 0.0（15 関節 × 3） | 同上 |
+| `expr` | 省略可（訂正） | 無次元（表情係数） | 入れない | 読み込み時に 100 次元の 0 が入る（`prepare_motion_seqs_eval`）。`(10,)` は誤り |
 | `focal` | `[fx, fy]` | ピクセル | `[K_fullimg[t,0,0], K_fullimg[t,1,1]]` | `_load_pose_minimal` が `intrinsic[0,0]`, `[1,1]` に代入する |
 | `princpt` | `[cx, cy]` | ピクセル | `[K_fullimg[t,0,2], K_fullimg[t,1,2]]` | `_load_pose_minimal` が `intrinsic[0,2]`, `[1,2]` に代入する |
 | `img_size_wh` | `[W, H]` | ピクセル | `[1920, 1080]`（林丹）または `[1280, 720]`（王適嫻） | `app_inference.py` などが参照する。動画書き出しの fps は手元の素材に合わせて 25 を指定 |
