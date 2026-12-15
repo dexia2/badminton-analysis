@@ -1,0 +1,114 @@
+{
+  "match_id": "LD_2011_WC_F",
+  "reference": "raw_videos/LD_2011_WC_F.mp4 at 1760 s (main high-back camera)",
+  "image_size": [
+    1280,
+    720
+  ],
+  "points": [
+    {
+      "name": "doubles_far_left",
+      "uv": [
+        420,
+        303
+      ]
+    },
+    {
+      "name": "doubles_far_right",
+      "uv": [
+        886,
+        304
+      ]
+    },
+    {
+      "name": "near_long_service_left",
+      "xyz": [
+        -3.05,
+        -5.96,
+        0.0
+      ],
+      "uv": [
+        160,
+        671
+      ]
+    },
+    {
+      "name": "near_long_service_right",
+      "xyz": [
+        3.05,
+        -5.96,
+        0.0
+      ],
+      "uv": [
+        1124,
+        671
+      ]
+    },
+    {
+      "name": "post_top_left",
+      "uv": [
+        321,
+        278
+      ]
+    },
+    {
+      "name": "post_top_right",
+      "uv": [
+        960,
+        279
+      ]
+    },
+    {
+      "name": "post_base_left",
+      "uv": [
+        322,
+        428
+      ]
+    },
+    {
+      "name": "post_base_right",
+      "uv": [
+        958,
+        430
+      ]
+    }
+  ],
+  "source_dataset": "custom_lin_dan",
+  "era_tags": [
+    "lin_dan_prime_2008_2013",
+    "pre_115cm_service_rule",
+    "hd_720p_broadcast",
+    "fps_25_or_30",
+    "bwf_standard_high_back_cam"
+  ],
+  "players": [
+    {
+      "player_id": "lin_dan",
+      "jersey": "red",
+      "torso_lab_ref": [
+        88.5,
+        164.9,
+        150.5
+      ],
+      "handedness": "left",
+      "height_m": 1.78
+    },
+    {
+      "player_id": "lee_chong_wei",
+      "jersey": "yellow",
+      "torso_lab_ref": [
+        72.6,
+        125.4,
+        147.8
+      ],
+      "handedness": "right",
+      "height_m": 1.72
+    }
+  ],
+  "notes": "points: manual landmarks on the main-camera frame at 1760 s (zoomed crops), refined with court lines. torso_lab_ref: OpenCV 8-bit Lab medians of YOLOv8-Pose torso polygons over 13 frames around the reference (same game, fixed ends).",
+  "calib_reference": {
+    "video": "raw_videos/LD_2011_WC_F.mp4",
+    "time_sec": 1760,
+    "frame": 44000
+  }
+}
