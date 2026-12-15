@@ -67,8 +67,9 @@ STROKE_GROUPS = {
     "long_service": ("serve", "サーブ"),
 }
 GROUP_LABELS = {
-    "smash": "スマッシュ", "cut_drop": "カット・ドロップ", "clear": "クリア", "lob": "ロブ",
-    "net": "ネット", "push": "プッシュ", "drive": "ドライブ", "serve": "サーブ", "unknown": "不明",
+    "smash": "スマッシュ", "cut_drop": "カット／ドロップ", "clear": "クリア", "lob": "ロブ",
+    "net": "ヘアピン／ネット", "block": "ショートレシーブ／ブロック", "push": "プッシュ", "drive": "ドライブ",
+    "serve": "サーブ", "unknown": "不明",
 }
 STROKE_LABELS = {
     "smash": "スマッシュ", "drop": "ドロップ／カット", "clear": "クリア", "lob": "ロブ",
@@ -82,6 +83,87 @@ PLAYER_LABELS = {
 
 def stroke_group(stroke_type: str | None) -> str:
     return STROKE_GROUPS.get(stroke_type or "", ("unknown", ""))[0]
+
+
+# Short-return refinement (Stage 4 labels come from shuttle kinematics alone; its "drop" also catches
+# net play and blocks when the contact point is estimated high). Distances are |y| from the net (m).
+REFINE = {
+    "short_landing_m": 3.3,       # a return that lands this close to the net counts as "short"
+    "soft_speed_kmh": 110.0,      # drive/unknown candidates must be slower than this
+    "player_at_net_m": 3.0,       # hitter's centre of mass closer than this -> net play
+    "contact_near_net_m": 2.6,    # contact this close to the net ...
+    "player_near_net_m": 3.8,     # ... with the hitter not further back than this -> net play
+    "net_reply_m": 3.8,           # replying to a net shot from this close -> net play
+    "overhead_m": 1.9,            # contact height for an overhead (cut / drop)
+    "hard_speed_kmh": 140.0,      # incoming shot at least this fast ...
+    "hard_angle_deg": 12.0,       # ... and this flat or steeper (or a smash) -> "hard" incoming
+    "fast_drop_kmh": 200.0,       # Stage 4 "drop" this fast and not rising -> really a smash
+}
+SERVES = ("short_service", "long_service")
+
+
+def _speed_kmh(rec: dict | None):
+    v = ((rec or {}).get("shuttle_physics_3d") or {}).get("init_speed_mps")
+    return None if v is None else float(v) * 3.6
+
+
+def incoming_info(prev: dict | None) -> dict:
+    """The opponent's previous shot (the one being returned)."""
+    if not prev:
+        return {"stroke_type": None, "speed_kmh": None, "angle_deg": None, "is_hard": False}
+    st = prev.get("stroke_type")
+    sp = _speed_kmh(prev)
+    ang = (prev.get("shuttle_physics_3d") or {}).get("launch_angle_deg")
+    hard = st not in SERVES and (st == "smash" or (sp is not None and sp >= REFINE["hard_speed_kmh"]
+                                                   and ang is not None and float(ang) <= REFINE["hard_angle_deg"]))
+    return {"stroke_type": st, "speed_kmh": _num(sp, 1), "angle_deg": _num(ang, 1), "is_hard": bool(hard)}
+
+
+def refine_group(rec: dict, incoming: dict) -> tuple[str, str]:
+    """Return (stroke_group, reason). Splits short returns into cut_drop / net / block."""
+    st = rec.get("stroke_type") or "unknown"
+    base = stroke_group(st)
+    if st in SERVES:
+        return base, "stage4"
+    ph = rec.get("shuttle_physics_3d") or {}
+    hit, land = ph.get("hit_pos_3d"), ph.get("landing_pos_3d")
+    com = (rec.get("player_kinematics_3d") or {}).get("com_pos_3d")
+    if not com or not hit or not land:
+        return base, "stage4"
+    pd, hd, hz, ld = abs(float(com[1])), abs(float(hit[1])), float(hit[2]), abs(float(land[1]))
+    sp = _speed_kmh(rec)
+    ang = ph.get("launch_angle_deg")
+    short = ld < REFINE["short_landing_m"]
+    cand = st in ("drop", "net_shot", "push") or (st in ("drive", "unknown") and short and sp is not None
+                                                  and sp < REFINE["soft_speed_kmh"])
+    if not cand:
+        return base, "stage4"
+    if st == "drop" and sp is not None and sp >= REFINE["fast_drop_kmh"] and ang is not None and float(ang) <= 0:
+        return "smash", "fast_drop"
+    if pd < REFINE["player_at_net_m"]:
+        return "net", "player_at_net"
+    if incoming.get("stroke_type") == "net_shot" and pd < REFINE["net_reply_m"]:
+        return "net", "net_reply"
+    if incoming["is_hard"]:
+        return "block", "hard_incoming"
+    if hz >= REFINE["overhead_m"]:
+        return "cut_drop", "overhead_mid_rear"
+    if hd < REFINE["contact_near_net_m"] and pd < REFINE["player_near_net_m"]:
+        return "net", "contact_near_net"
+    if st == "net_shot":
+        return "net", "soft_short_return"
+    return base, "stage4"
+
+
+REFINE_REASONS = {
+    "stage4": "Stage 4 の判定のまま", "fast_drop": "Stage 4 はドロップだが初速が速く下向き → スマッシュ",
+    "player_at_net": "打者がネット際（重心がネットから {player_at_net_m} m 未満）",
+    "hard_incoming": "相手の強打（スマッシュ、または {hard_speed_kmh:.0f} km/h 以上の速い球）への短い返球",
+    "net_reply": "相手のネットショットへの返球（打者がネットから {net_reply_m} m 未満）",
+    "contact_near_net": "打点が低くネット近く（{contact_near_net_m} m 未満）",
+    "overhead_mid_rear": "中盤〜後方の高い打点（{overhead_m} m 以上）からの短い球",
+    "soft_short_return": "強打ではない球への短い返球",
+}
 
 
 def _num(v, nd=3):
@@ -206,6 +288,7 @@ def build_match(work: Path, root: Path, match_id: str, args, focus: set[str]) ->
         return min(t, duration) if duration else t
 
     clips: list[dict] = []
+    refined: dict = {}
     linked = 0
     # ---- shot clips
     for rid, seq in sorted(by_rally.items()):
@@ -225,7 +308,13 @@ def build_match(work: Path, root: Path, match_id: str, args, focus: set[str]) ->
             prev_s = seq[i - 1] if i > 0 else None
             next_s = seq[i + 1] if i + 1 < n else None
             st = s.get("stroke_type") or "unknown"
-            g = stroke_group(st)
+            prev_adj = prev_s if prev_s and int(prev_s.get("ball_round") or 0) == br - 1 else None
+            incoming = incoming_info(prev_adj)
+            g, reason = refine_group(s, incoming) if args.refine else (stroke_group(st), "stage4")
+            refined[(rid, br)] = g
+            com = (s.get("player_kinematics_3d") or {}).get("com_pos_3d")
+            hitp = (s.get("shuttle_physics_3d") or {}).get("hit_pos_3d")
+            landp = (s.get("shuttle_physics_3d") or {}).get("landing_pos_3d")
             jump = bool((s.get("player_kinematics_3d") or {}).get("is_jump_stroke"))
             qa = s.get("qa_flags") or {}
             clips.append({
@@ -249,8 +338,14 @@ def build_match(work: Path, root: Path, match_id: str, args, focus: set[str]) ->
                 "stroke_type_confidence": _num(s.get("stroke_type_confidence"), 2),
                 "stroke_group": g,
                 "stroke_group_ja": GROUP_LABELS.get(g, g),
+                "stroke_group_stage4": stroke_group(st),
+                "refine_reason": reason,
                 "is_jump_smash": g == "smash" and jump,
-                "metrics": shot_metrics(s),
+                "metrics": {**shot_metrics(s),
+                            "player_net_dist_m": _num(abs(com[1]), 2) if com else None,
+                            "hit_net_dist_m": _num(abs(hitp[1]), 2) if hitp else None,
+                            "landing_net_dist_m": _num(abs(landp[1]), 2) if landp else None},
+                "incoming": incoming,
                 "context": {
                     "shot_index": i + 1,
                     "rally_shots": n,
@@ -273,7 +368,8 @@ def build_match(work: Path, root: Path, match_id: str, args, focus: set[str]) ->
         seq = by_rally.get(rid, [])
         start = clamp(float(r["start_sec"]) - args.rally_pad)
         end = clamp(float(r["end_sec"]) + args.rally_pad)
-        groups = Counter(stroke_group(s.get("stroke_type")) for s in seq)
+        groups = Counter(refined.get((rid, int(s.get("ball_round") or 0)), stroke_group(s.get("stroke_type")))
+                         for s in seq)
         per_player = Counter(s["player_id"] for s in seq)
         speeds = [s["shuttle_physics_3d"]["init_speed_mps"] for s in seq
                   if (s.get("shuttle_physics_3d") or {}).get("init_speed_mps") is not None]
@@ -363,8 +459,10 @@ def build_index(work: Path, root: Path, args) -> dict:
         "generated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "config": {"pre_sec": args.pre, "post_sec": args.post, "rally_pad_sec": args.rally_pad,
                    "clamp_to_rally": args.clamp_to_rally, "best_fraction": args.best_fraction,
-                   "stage4_subdir": args.stage4_subdir},
-        "labels": {"stroke_group": GROUP_LABELS, "stroke_type": STROKE_LABELS, "player": PLAYER_LABELS},
+                   "stage4_subdir": args.stage4_subdir, "refine": args.refine,
+                   "refine_thresholds": REFINE if args.refine else None},
+        "labels": {"stroke_group": GROUP_LABELS, "stroke_type": STROKE_LABELS, "player": PLAYER_LABELS,
+                   "refine_reason": {k: v.format(**REFINE) for k, v in REFINE_REASONS.items()}},
         "matches": {},
         "videos": {},
         "clips": [],
@@ -513,6 +611,8 @@ def parse_args(argv=None):
     ap.add_argument("--post", type=float, default=1.0, help="seconds after impact for shot clips (default 1.0)")
     ap.add_argument("--rally-pad", type=float, default=0.5, help="padding around rally windows (default 0.5)")
     ap.add_argument("--clamp-to-rally", action="store_true", help="keep shot clips inside their rally window")
+    ap.add_argument("--no-refine", dest="refine", action="store_false",
+                    help="keep Stage 4 stroke groups (no cut / net / block split of short returns)")
     ap.add_argument("--best-fraction", type=float, default=0.15, help="top fraction marked is_best (default 0.15)")
     ap.add_argument("--video", action="append", metavar="ID=PATH",
                     help="register an extra (un-analysed) video for manual clips; repeatable")
@@ -607,6 +707,32 @@ def self_test() -> int:
             checks["refuse outside work/"] = False
         except SystemExit:
             checks["refuse outside work/"] = True
+    def mk(st, com_y, hit_y, hit_z, land_y, speed_kmh, ang):
+        return {"stroke_type": st, "player_kinematics_3d": {"com_pos_3d": [0, com_y, 0.9]},
+                "shuttle_physics_3d": {"hit_pos_3d": [0, hit_y, hit_z], "landing_pos_3d": [0, land_y, 0],
+                                       "init_speed_mps": speed_kmh / 3.6, "launch_angle_deg": ang}}
+    smash_in = incoming_info(mk("smash", 5, 5, 2.4, -4, 300, -10))
+    drive_in = incoming_info(mk("drive", 4, 4, 1.6, -4, 180, 5))
+    lob_in = incoming_info(mk("lob", 1, 1, 1.0, -6, 90, 35))
+    serve_in = incoming_info(mk("short_service", 3, 3, 1.1, -2, 150, 5))
+    cases = {
+        "overhead cut from rear stays cut_drop": (refine_group(mk("drop", -6.5, -6.0, 2.3, 2.0, 80, 2), lob_in)[0], "cut_drop"),
+        "drop at the net -> net": (refine_group(mk("drop", -2.2, -1.8, 2.1, 1.0, 30, -10), lob_in)[0], "net"),
+        "net_shot after a smash, mid court -> block": (refine_group(mk("net_shot", -4.4, -2.9, 1.2, 1.5, 45, 20), smash_in)[0], "block"),
+        "drop after a fast flat drive, mid court -> block": (refine_group(mk("drop", -3.5, -2.7, 2.0, 2.2, 50, 2), drive_in)[0], "block"),
+        "drive soft & short after smash -> block": (refine_group(mk("drive", -4.6, -4.0, 1.3, 1.5, 55, 20), smash_in)[0], "block"),
+        "hairpin (net_shot at net) stays net": (refine_group(mk("net_shot", -1.8, -0.8, 1.3, 1.0, 20, 35), lob_in)[0], "net"),
+        "mid-court overhead near the net -> cut_drop": (refine_group(mk("drop", -3.4, -2.0, 2.2, 2.9, 48, 5), lob_in)[0], "cut_drop"),
+        "reply to a net shot from 3.2 m -> net": (refine_group(mk("drop", -3.2, -2.8, 2.0, 1.5, 40, 10),
+                                                               incoming_info(mk("net_shot", 1.5, 1.0, 1.2, -1, 30, 30)))[0], "net"),
+        "low contact near the net, mid court -> net": (refine_group(mk("unknown", -3.3, -1.7, 1.2, 1.2, 30, 30), lob_in)[0], "net"),
+        "fast drop -> smash": (refine_group(mk("drop", -7, -6.5, 2.1, 3.0, 300, -4), lob_in)[0], "smash"),
+        "fast drive untouched": (refine_group(mk("drive", -4.0, -4.0, 1.5, 2.5, 150, 5), smash_in)[0], "drive"),
+        "lob untouched": (refine_group(mk("lob", -1.5, -1.0, 1.0, 6.0, 90, 35), smash_in)[0], "lob"),
+        "serve is not a hard incoming shot": (serve_in["is_hard"], False),
+    }
+    for name, (got, want) in cases.items():
+        checks[f"refine: {name}"] = got == want
     ok = all(checks.values())
     for k, v in checks.items():
         print(f"  [{'PASS' if v else 'FAIL'}] {k}")

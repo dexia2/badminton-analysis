@@ -234,7 +234,8 @@ const PRESETS = [
   { name: 'smash',  label: 'スマッシュ集',   f: { kind: 'shot', groups: ['smash'] } },
   { name: 'jump',   label: 'ジャンピングスマッシュ集', f: { kind: 'shot', tags: ['ジャンピングスマッシュ'] } },
   { name: 'cut',    label: 'カット集',       f: { kind: 'shot', groups: ['cut_drop'] } },
-  { name: 'net',    label: 'ネット集',       f: { kind: 'shot', groups: ['net'] } },
+  { name: 'net',    label: 'ヘアピン・ネット集', f: { kind: 'shot', groups: ['net'] } },
+  { name: 'block',  label: 'ショートレシーブ集', f: { kind: 'shot', groups: ['block'] } },
   { name: 'best',   label: 'ベストラリー集', f: { kind: 'rally', tags: ['ベストラリー'], sort: 'highlight' } },
   { name: 'feint',  label: 'フェイント集',   f: { kind: 'all', tags: ['フェイント'] } },
   { name: 'fav',    label: '★4 以上',        f: { kind: 'all', rating: 4, sort: 'rating' } },
@@ -278,7 +279,9 @@ function rallyShots(c) { return c.kind === 'rally' ? (c.rally?.n_shots ?? 0) : (
 function clipTitle(c) {
   if (c.source === 'manual') return `${c.label || '手動クリップ'}`;
   if (c.kind === 'rally') return `ラリー ${c.rally_id}（${c.rally?.n_shots ?? 0} 打・${fmt(c.rally?.duration_sec, 1)} 秒）`;
-  return `${playerJA(c.player_id)} ${c.is_jump_smash ? 'ジャンピングスマッシュ' : strokeJA(c.stroke_type)}`;
+  if (c.is_jump_smash) return `${playerJA(c.player_id)} ジャンピングスマッシュ`;
+  const st = strokeJA(c.stroke_type), g = groupJA(c.stroke_group);
+  return `${playerJA(c.player_id)} ${c.stroke_group_stage4 && c.stroke_group_stage4 !== c.stroke_group ? `${g}（S4: ${st}）` : st}`;
 }
 function clipSub(c) {
   const parts = [c.match_id];
@@ -529,7 +532,12 @@ function renderInfo() {
   if (c.kind === 'shot' && c.source !== 'manual') {
     const m = c.metrics || {}, x = c.context || {};
     add('打者', `${esc(playerJA(c.player_id))}（${c.player_side === 'near' ? '手前' : c.player_side === 'far' ? '奥' : '—'}）`);
-    add('球種', `${esc(c.is_jump_smash ? 'ジャンピングスマッシュ' : strokeJA(c.stroke_type))} <span class="sub">${esc(groupJA(c.stroke_group))}・確信度 ${fmt(c.stroke_type_confidence, 2)}</span>`);
+    const changed = c.stroke_group_stage4 && c.stroke_group_stage4 !== c.stroke_group;
+    add('分類', `<b>${esc(c.is_jump_smash ? 'ジャンピングスマッシュ' : groupJA(c.stroke_group))}</b>` +
+      `<br><span class="sub">Stage 4: ${esc(strokeJA(c.stroke_type))}（確信度 ${fmt(c.stroke_type_confidence, 2)}）${changed ? ' → 細分類で変更' : ''}</span>` +
+      (c.refine_reason && c.refine_reason !== 'stage4' ? `<br><span class="sub">理由: ${esc(S.labels.refine_reason?.[c.refine_reason] || c.refine_reason)}</span>` : ''));
+    add('位置（ネットから）', `<span class="mono">打者 ${fmt(m.player_net_dist_m, 2)} m・打点 ${fmt(m.hit_net_dist_m, 2)} m・落下 ${fmt(m.landing_net_dist_m, 2)} m</span>`);
+    if (c.incoming?.stroke_type) add('受けた球', `${esc(strokeJA(c.incoming.stroke_type))} <span class="mono">${fmt(c.incoming.speed_kmh, 0)} km/h・${fmt(c.incoming.angle_deg, 1)}°</span>${c.incoming.is_hard ? '・<b>強打</b>' : ''}`);
     add('初速', `<span class="mono">${fmt(m.init_speed_kmh, 0)} km/h（${fmt(m.init_speed_mps, 1)} m/s）</span>`);
     add('打ち出し角', `<span class="mono">${fmt(m.launch_angle_deg, 1)}°</span>`);
     add('打点高さ', `<span class="mono">${fmt(m.hit_height_m, 2)} m</span>`);
