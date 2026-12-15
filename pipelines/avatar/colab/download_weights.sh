@@ -54,6 +54,8 @@ for f in files:
                                 fh.write(chunk)
                 except Exception as e:
                     print("retry", i, have, e, flush=True)
+            if os.path.exists(tmp) and os.path.getsize(tmp) == b - a + 1:  # the last attempt finished it
+                os.rename(tmp, p); return
             raise RuntimeError(f"part {i} failed")
         with cf.ThreadPoolExecutor(n) as ex:
             list(ex.map(part, range(n)))

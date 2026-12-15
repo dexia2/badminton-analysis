@@ -48,7 +48,13 @@ SMPLX_JOINTS = [
     *[f"left_{f}{i}" for f in ("index", "middle", "pinky", "ring", "thumb") for i in (1, 2, 3)],
     *[f"right_{f}{i}" for f in ("index", "middle", "pinky", "ring", "thumb") for i in (1, 2, 3)],
 ]
-SMPLX_CANDIDATES = [Path.home() / "Downloads/動画3D_staging/weights/smplx/SMPLX_NEUTRAL.npz"]
+import os
+import re
+
+# SMPL-X neutral model (not redistributable, never committed): $SMPLX_NEUTRAL_NPZ, else the local staging copy.
+SMPLX_CANDIDATES = [Path(p) for p in (os.environ.get("SMPLX_NEUTRAL_NPZ"),) if p] + [
+    Path.home() / "Downloads/動画3D_staging/weights/smplx/SMPLX_NEUTRAL.npz"]
+SAFE_NAME = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 # slim10 (beta1 - 1) is the default: LHM++'s own betas read as too thick (user review 2026-12-15)
 DEFAULT_ORDER = ["slim10", "pred"]
 PLAYER_PREFIX = {"lin_dan": "LD_", "wang_shixian": "WSX"}
@@ -82,6 +88,8 @@ def resolve_betas(spec: str, pred: np.ndarray, player: str) -> tuple[str, np.nda
         return spec, (1 - a) * pred + a * pad(gvhmr_betas(player))
     if "=" in spec:
         name, vals = spec.split("=", 1)
+        if not SAFE_NAME.match(name):  # becomes a directory name under work/: no paths
+            raise SystemExit(f"variant name must match {SAFE_NAME.pattern}: {name!r}")
         return name, pad(np.array([float(v) for v in vals.split(";")]))
     raise SystemExit(f"unknown betas spec {spec!r}")
 
@@ -178,7 +186,7 @@ def smplx_body_core(betas: np.ndarray) -> dict:
     useful to see how much thicker the LHM++ avatar is than the body under it."""
     path = next((p for p in SMPLX_CANDIDATES if p.exists()), None)
     if path is None:
-        raise SystemExit(f"SMPL-X neutral model not found (looked in {SMPLX_CANDIDATES})")
+        raise SystemExit(f"SMPL-X neutral model not found: set SMPLX_NEUTRAL_NPZ (looked in {SMPLX_CANDIDATES})")
     m = np.load(path, allow_pickle=True)
     D = len(betas)
     sd = m["shapedirs"][:, :, :D].astype(np.float64)
@@ -212,7 +220,9 @@ def build_variant(core: dict, player: str, spec: str, out_root: Path) -> dict:
     q[:, 0] += 255 - q.sum(1)
     skin = (q | (core["w_idx"].astype(np.int64) << 8)).astype("<u2")
 
-    d = out_root / player / name
+    d = (out_root / player / name).resolve()
+    if d.parent != (out_root / player).resolve():
+        raise SystemExit(f"refusing to write outside {out_root / player}: {d}")
     d.mkdir(parents=True, exist_ok=True)
     write_ply(d / "avatar.ply", xr, core["sh_dc"], core["opacity"], core["scale"], core["rot"])
     (d / "skin.bin").write_bytes(skin.tobytes())
@@ -257,19 +267,26 @@ def verify(variant_dir: Path, check_npz: Path) -> dict:
             "max_mm": round(float(e.max()), 2)}
 
 
-def write_manifest(web: Path = WEB) -> Path:
-    """Scan web/ and list players, betas variants and motion clips for sim/viewer/avatar_studio.html."""
+def write_manifest(web: Path = WEB, motions_dir: Path | None = None) -> Path:
+    """Scan web/ and list players, betas variants and motion clips for sim/viewer/avatar_studio.html.
+
+    Clip files are listed relative to ``web`` (the manifest's directory); players without any clip
+    are left out, since the viewer has nothing to play for them."""
+    motions_dir = (motions_dir or web / "motions").resolve()
+    web = web.resolve()
+    clips = []
+    for m in sorted(motions_dir.glob("*.json")):
+        j = json.loads(m.read_text())
+        clips.append({k: j.get(k) for k in ("clip_id", "player_id", "category", "category_ja",
+                                            "n_frames", "fps", "impact_frame")}
+                     | {"file": os.path.relpath(m, web)})
+    with_clips = {c["player_id"] for c in clips}
     players = {}
     for pdir in sorted(p for p in web.iterdir() if p.is_dir() and p.name in DISPLAY):
         variants = sorted(v.name for v in pdir.iterdir() if (v / "skeleton.json").exists())
-        if variants:
+        if variants and pdir.name in with_clips:
             players[pdir.name] = {"display_name": DISPLAY[pdir.name], "variants": variants,
                                   "default_variant": next((v for v in DEFAULT_ORDER if v in variants), variants[0])}
-    clips = []
-    for m in sorted((web / "motions").glob("*.json")):
-        j = json.loads(m.read_text())
-        clips.append({k: j.get(k) for k in ("clip_id", "player_id", "category", "category_ja",
-                                            "n_frames", "fps", "impact_frame")} | {"file": f"motions/{m.name}"})
     path = web / "manifest.json"
     path.write_text(json.dumps({"format": "avatar-studio-v1", "players": players, "clips": clips},
                                ensure_ascii=False, indent=1))

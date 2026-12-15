@@ -182,7 +182,11 @@ function computeBones(skel, rootAA, bodyAA, rootPos, G, bones) {
 // ---------------------------------------------------------------- data
 const cache = new Map();
 async function fetchJSON(url) {
-  if (!cache.has(url)) cache.set(url, fetch(url).then((r) => { if (!r.ok) throw new Error(`${r.status} ${url}`); return r.json(); }));
+  if (!cache.has(url)) {
+    const p = fetch(url).then((r) => { if (!r.ok) throw new Error(`${r.status} ${url}`); return r.json(); });
+    p.catch(() => cache.delete(url));  // let a failed request be retried
+    cache.set(url, p);
+  }
   return cache.get(url);
 }
 async function fetchBuf(url) {
@@ -208,29 +212,61 @@ class Slot {
     this.lines.renderOrder = 10;
     this.group.add(this.lines);
     this.avatarKey = null;
+    this.clipGen = 0;
+    this.ground = null;      // per-frame vertical correction for this avatar's legs (see computeGround)
+    this.lastPose = null;    // skip bone uploads while the shown frame does not change
+  }
+  disposeAvatar() {
+    if (this.mesh) { this.group.remove(this.mesh); this.mesh.dispose(); }
+    if (this.skinning) { this.skinning.skinTexture.dispose(); this.skinning.boneTexture.dispose(); }
+    this.mesh = null; this.skinning = null; this.skel = null; this.ground = null; this.lastPose = null;
   }
   async setAvatar(player, variant) {
     const key = player && variant ? `${player}/${variant}` : null;
-    if (key === this.avatarKey) return;
+    if (key === this.avatarKey && (this.mesh || !key)) return;
     this.avatarKey = key;
-    if (this.mesh) { this.group.remove(this.mesh); this.mesh.dispose(); this.mesh = null; this.skinning = null; }
-    if (!key) { this.skel = null; return; }
-    const dir = rel(`${player}/${variant}/`);
-    const [skel, skinBuf] = await Promise.all([fetchJSON(dir + 'skeleton.json'), fetchBuf(dir + 'skin.bin')]);
-    if (key !== this.avatarKey) return;
-    const mesh = new SplatMesh({ url: dir + 'avatar.ply', extSplats: isCov, covSplats: isCov });
-    await mesh.initialized;
-    if (key !== this.avatarKey) { mesh.dispose(); return; }
-    if (mesh.numSplats !== skel.n_splats) throw new Error(`splat count ${mesh.numSplats} != skeleton ${skel.n_splats}`);
-    const sk = new SplatSkinning({ mesh, numSplats: skel.n_splats, numBones: skel.parents.length, mode: MODE });
-    sk.skinData.set(new Uint16Array(skinBuf));
-    sk.skinTexture.needsUpdate = true;
-    mesh.skinning = sk;
-    mesh.updateGenerator();
-    this.mesh = mesh; this.skel = skel; this.skinning = sk;
-    this.group.add(mesh);
+    this.disposeAvatar();
+    if (!key) return;
+    try {
+      const dir = rel(`${player}/${variant}/`);
+      const [skel, skinBuf] = await Promise.all([fetchJSON(dir + 'skeleton.json'), fetchBuf(dir + 'skin.bin')]);
+      if (key !== this.avatarKey) return;
+      const mesh = new SplatMesh({ url: dir + 'avatar.ply', extSplats: isCov, covSplats: isCov });
+      await mesh.initialized;
+      if (key !== this.avatarKey) { mesh.dispose(); return; }
+      if (mesh.numSplats !== skel.n_splats) { mesh.dispose(); throw new Error(`splat count ${mesh.numSplats} != skeleton ${skel.n_splats}`); }
+      const sk = new SplatSkinning({ mesh, numSplats: skel.n_splats, numBones: skel.parents.length, mode: MODE });
+      sk.skinData.set(new Uint16Array(skinBuf));
+      sk.skinTexture.needsUpdate = true;
+      mesh.skinning = sk;
+      mesh.updateGenerator();
+      this.mesh = mesh; this.skel = skel; this.skinning = sk; this.ground = null; this.lastPose = null;
+      this.group.add(mesh);
+    } catch (e) {
+      if (key === this.avatarKey) this.avatarKey = null;  // allow a retry
+      throw e;
+    }
   }
-  async setClip(file) { this.motion = file ? await fetchJSON(rel(file)) : null; }
+  async setClip(file) {
+    const gen = ++this.clipGen;  // only the latest selection may land
+    const m = file ? await fetchJSON(rel(file)) : null;
+    if (gen !== this.clipGen) return;
+    this.motion = m; this.ground = null; this.lastPose = null;
+  }
+  /** Form Studio grounding, redone with this avatar's own legs (they differ in length from
+   *  GVHMR's): floor = 5th percentile of the lowest ankle/foot joint; frames below it are lifted. */
+  computeGround() {
+    const m = this.motion, skel = this.skel, J = skel.rest_joints, feet = [7, 8, 10, 11];
+    const low = new Float32Array(m.n_frames), v = new THREE.Vector3();
+    for (let f = 0; f < m.n_frames; f++) {
+      computeBones(skel, m.root_aa[f], m.body_aa[f], m.pelvis[f], this.G, this.bones);
+      low[f] = Math.min(...feet.map((j) => v.set(J[j][0], J[j][1], J[j][2]).applyMatrix4(this.bones[j]).y));
+    }
+    const sorted = [...low].sort((a, b) => a - b);
+    const floor = sorted[Math.max(0, Math.min(sorted.length - 1, Math.floor(0.05 * (sorted.length - 1))))];
+    this.ground = Float32Array.from(low, (y) => -floor + Math.max(0, floor - y));
+    this.lastPose = null;
+  }
   frameAt(tRel) {
     const m = this.motion;
     return Math.max(0, Math.min(m.n_frames - 1, Math.round(m.impact_frame + tRel * m.fps)));
@@ -239,12 +275,18 @@ class Slot {
     const m = this.motion;
     if (!m) { this.lines.visible = false; if (this.mesh) this.mesh.visible = false; return; }
     if (this.mesh && this.skel) {
-      computeBones(this.skel, m.root_aa[f], m.body_aa[f], m.pelvis[f], this.G, this.bones);
-      for (let j = 0; j < this.bones.length; j++) {
-        if (MODE === SplatSkinningMode.LINEAR_BLEND) this.skinning.setBoneMatrix(j, this.bones[j]);
-        else { this.bones[j].decompose(_p, _q, new THREE.Vector3()); this.skinning.setBoneQuatPos(j, _q, _p); }
+      if (!this.ground) this.computeGround();
+      const key = `${this.avatarKey}|${m.clip_id}|${f}`;
+      if (key !== this.lastPose) {  // updateBones() makes Spark regenerate and re-sort every splat
+        const p = m.pelvis[f];
+        computeBones(this.skel, m.root_aa[f], m.body_aa[f], [p[0], p[1] + this.ground[f], p[2]], this.G, this.bones);
+        for (let j = 0; j < this.bones.length; j++) {
+          if (MODE === SplatSkinningMode.LINEAR_BLEND) this.skinning.setBoneMatrix(j, this.bones[j]);
+          else { this.bones[j].decompose(_p, _q, new THREE.Vector3()); this.skinning.setBoneQuatPos(j, _q, _p); }
+        }
+        this.skinning.updateBones();
+        this.lastPose = key;
       }
-      this.skinning.updateBones();
       this.mesh.visible = $('show-avatar').checked;
     }
     const pos = this.lines.geometry.attributes.position.array, J = m.joints24[f], par = m.joints24_parents;
@@ -261,6 +303,7 @@ class Slot {
 let manifest = null;
 const slots = { a: new Slot('A', 0xe0a526, 0), b: new Slot('B', 0x4ea1ff, 0) };
 const state = { playing: true, speed: 1, t: 0, tMin: -1, tMax: 1, cam: 'threeq' };
+window.__avatarStudio = { slots, state };  // for console checks
 
 function fillSelect(sel, items, value, empty) {
   sel.innerHTML = '';
@@ -291,12 +334,9 @@ async function applySlot(id) {
   } catch (e) { console.error(e); msg(`読み込みに失敗しました:\n${e.message}`); }
 }
 function layout() {
-  const two = !!slots.b.motion;
-  slots.a.group.position.x = two ? -SIDE_X : 0;
-  slots.b.group.position.x = two ? SIDE_X : 0;
   const ms = [slots.a.motion, slots.b.motion].filter(Boolean);
-  state.tMin = Math.min(...ms.map((m) => -m.impact_frame / m.fps));
-  state.tMax = Math.max(...ms.map((m) => (m.n_frames - 1 - m.impact_frame) / m.fps));
+  state.tMin = ms.length ? Math.min(...ms.map((m) => -m.impact_frame / m.fps)) : 0;
+  state.tMax = ms.length ? Math.max(...ms.map((m) => (m.n_frames - 1 - m.impact_frame) / m.fps)) : 0;
   state.t = Math.max(state.tMin, Math.min(state.tMax, state.t));
   const m = slots.a.motion;
   if (m) $('info').textContent = `${m.clip_id}\n${m.n_frames} フレーム / ${m.fps} fps / インパクト ${m.impact_frame}`
@@ -311,14 +351,20 @@ function facing(m) {
 function setCam(name) {
   state.cam = name;
   document.querySelectorAll('#cams button').forEach((b) => b.classList.toggle('active', b.dataset.cam === name));
-  const m = slots.a.motion;
+  const m = slots.a.motion || slots.b.motion;
   if (!m) return;
-  const f = facing(m), side = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), f);
-  const two = !!slots.b.motion, d = two ? 4.6 : 3.4;
-  const dir = { front: f.clone(), back: f.clone().negate(), side: side.clone(),
-    threeq: f.clone().multiplyScalar(0.8).add(side.clone().multiplyScalar(0.6)), top: f.clone().multiplyScalar(0.05) }[name];
+  const up = new THREE.Vector3(0, 1, 0);
+  const f = facing(m), side = new THREE.Vector3().crossVectors(up, f);
+  const two = !!(slots.a.motion && slots.b.motion), d = two ? 4.6 : 3.4;
+  const dir = { front: f.clone(), back: f.clone().negate(), side: side.clone(), top: f.clone(),
+    threeq: f.clone().multiplyScalar(0.8).add(side.clone().multiplyScalar(0.6)) }[name].normalize();
+  // A / B side by side along the camera's horizontal right vector, so they never hide each other
+  const right = new THREE.Vector3().crossVectors(up, dir).normalize();
+  slots.a.group.position.copy(right).multiplyScalar(two ? -SIDE_X : 0);
+  slots.b.group.position.copy(right).multiplyScalar(two ? SIDE_X : 0);
   const tgt = new THREE.Vector3(0, 1.0, 0);
-  camera.position.copy(tgt).add(dir.normalize().multiplyScalar(d)).setY(name === 'top' ? 6.5 : 1.45);
+  if (name === 'top') camera.position.copy(tgt).addScaledVector(dir, 0.3).setY(6.5);  // nearly overhead
+  else camera.position.copy(tgt).addScaledVector(dir, d).setY(1.45);
   controls.target.copy(tgt);
   controls.update();
 }
@@ -358,7 +404,7 @@ async function init() {
     if (e.code === 'Space') { e.preventDefault(); $('play').click(); }
     if (e.code === 'ArrowRight' || e.code === 'ArrowLeft') {
       state.playing = false; $('play').textContent = '▶';
-      const fps = slots.a.motion?.fps || 25;
+      const fps = (slots.a.motion || slots.b.motion)?.fps || 25;
       state.t += (e.code === 'ArrowRight' ? 1 : -1) / fps;
     }
   });
@@ -369,9 +415,19 @@ async function init() {
 
 // ---------------------------------------------------------------- self test (JS FK + data layout vs LHM++)
 async function selftest() {
-  const s = slots.a, dir = rel(`${$('a-player').value}/${$('a-variant').value}/`);
+  // the reference (LHM++'s own posing of one frame) exists for the LHM++ betas ("pred") only
+  const s = slots.a, player = $('a-player').value;
+  if ($('a-variant').value !== 'pred' && [...$('a-variant').options].some((o) => o.value === 'pred')) {
+    $('a-variant').value = 'pred';
+    await applySlot('a');
+  }
+  const dir = rel(`${player}/${$('a-variant').value}/`);
   const chk = await fetchJSON(dir + 'check.json').catch(() => null);
-  if (!chk) { console.log('[selftest] no check.json for this variant'); return; }
+  if (!chk || !s.skinning) {
+    window.__selftest = { skipped: !chk ? `no check.json in ${player}/${$('a-variant').value}` : 'avatar not loaded' };
+    console.warn('[selftest] skipped:', window.__selftest.skipped);
+    return;
+  }
   const buf = await fetchBuf(dir + 'avatar.ply');
   const head = new TextDecoder().decode(new Uint8Array(buf, 0, 2000));
   const off = head.indexOf('end_header\n') + 11, nProp = (head.match(/property float/g) || []).length;

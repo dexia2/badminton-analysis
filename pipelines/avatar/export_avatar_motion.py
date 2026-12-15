@@ -55,7 +55,22 @@ def load_global(clip_id: str) -> dict[str, np.ndarray]:
     j = np.load(GVHMR_DIR / f"{clip_id}.npz")
     g["joints"] = j["joints_world"].astype(np.float64)  # [F,24,3] y-up world (Form Studio's source)
     g["fps"] = float(j["fps"]) if "fps" in j else 25.0
+    g["impact_frame"] = int(j["impact_frame"]) if "impact_frame" in j else None
     return g
+
+
+def impact_frame(entry: dict, g: dict) -> int:
+    """Same precedence as gvhmr_to_form_json.py: NPZ impact_frame, then the top-level
+    impact_offset_sec (rewritten when a clip is trimmed), then gvhmr_ready.impact_offset_sec."""
+    F = len(g["transl"])
+    if g.get("impact_frame") is not None:
+        f = g["impact_frame"]
+    else:
+        off = entry.get("impact_offset_sec")
+        if off is None:
+            off = (entry.get("gvhmr_ready") or {}).get("impact_offset_sec", 1.5)
+        f = int(round(float(off) * g["fps"]))
+    return max(0, min(F - 1, int(f)))
 
 
 def normalise(joints: np.ndarray, impact: int) -> tuple[np.ndarray, np.ndarray]:
@@ -87,7 +102,7 @@ def mat_to_aa(R: np.ndarray) -> np.ndarray:
 def load_smplx_model() -> dict:
     path = next((p for p in SMPLX_CANDIDATES if p.exists()), None)
     if path is None:
-        raise SystemExit(f"SMPL-X neutral model not found (looked in {SMPLX_CANDIDATES})")
+        raise SystemExit(f"SMPL-X neutral model not found: set SMPLX_NEUTRAL_NPZ (looked in {SMPLX_CANDIDATES})")
     m = np.load(path, allow_pickle=True)
     parents = m["kintree_table"][0].astype(np.int64)
     parents[0] = -1
@@ -129,8 +144,7 @@ def export_clip(clip_id: str, entry: dict, out_dir: Path) -> dict:
     g = load_global(clip_id)
     F = len(g["transl"])
     fps = g["fps"]
-    impact = int(round(entry.get("impact_offset_sec", F / 2 / fps) * fps))
-    impact = max(0, min(F - 1, impact))
+    impact = impact_frame(entry, g)
     off, origin = normalise(g["joints"], impact)
     joints = g["joints"] + off[:, None, :]
     fk = smplx_fk(g, load_smplx_model())
@@ -180,10 +194,15 @@ def self_test() -> None:
     jt[:, :, 1] = 1.0
     jt[:, FOOT_GROUND_JOINTS, 1] = 0.3
     jt[:, 0] = [2.0, 1.0, -3.0]
+    # impact_frame(): NPZ > top-level offset (0.0 is a valid value) > gvhmr_ready
+    g = {"transl": np.zeros((50, 3)), "fps": 25.0, "impact_frame": None}
+    assert impact_frame({"impact_offset_sec": 0.0, "gvhmr_ready": {"impact_offset_sec": 1.5}}, g) == 0
+    assert impact_frame({"gvhmr_ready": {"impact_offset_sec": 1.2}}, g) == 30
+    assert impact_frame({"impact_offset_sec": 1.0}, g | {"impact_frame": 7}) == 7
     off, _ = normalise(jt, 2)
     n = jt + off[:, None]
     assert np.allclose(n[2, 0, [0, 2]], 0) and np.isclose(n[:, FOOT_GROUND_JOINTS, 1].min(), 0)
-    print("self-test PASS (FK chain, yaw fit, axis-angle round trip, Form Studio placement)")
+    print("self-test PASS (FK chain, yaw fit, axis-angle round trip, impact precedence, Form Studio placement)")
 
 
 def main() -> None:
@@ -213,7 +232,7 @@ def main() -> None:
             continue
         o = export_clip(cid, entries[cid], out_dir)
         print(f"{cid}: {o['n_frames']} f, impact {o['impact_frame']}, FK vs GVHMR joints {o['fk_check']}")
-    print("manifest:", write_manifest(out_dir.parent))
+    print("manifest:", write_manifest(out_dir.parent, out_dir))
 
 
 if __name__ == "__main__":
