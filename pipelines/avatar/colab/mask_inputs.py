@@ -130,6 +130,8 @@ def main() -> None:
     ap.add_argument("--no-despill", action="store_true", help="keep court-green spill on the person")
     ap.add_argument("--raw-out-dir", help="also write the despilled frame with its background kept")
     a = ap.parse_args()
+    if a.stage == "matte" and not a.out_dir:
+        ap.error("--stage matte needs --out-dir")
     if a.stage == "person":
         stage_person(a.in_dir, a.work)
     else:

@@ -250,7 +250,8 @@ def main() -> None:
         if clip:
             frames = sorted(glob.glob(f"{clip}/smplx_params/*.json"))
             meta = json.load(open(f"{clip}/motion_meta.json"))
-            check = frames[min(len(frames) - 1, int(meta.get("impact_frame", len(frames) // 2)))]
+            if frames:  # no frames -> export without the LHM++ cross-check
+                check = frames[min(len(frames) - 1, int(meta.get("impact_frame", len(frames) // 2)))]
         info = export_one(model, cfg, load_refs(paths), f"{out}/{player}", check)
         info.update({"variant": variant, "views": int(views), "refs": sets[views]})
         report[player] = info

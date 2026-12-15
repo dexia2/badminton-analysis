@@ -140,14 +140,14 @@ def fit_yaw(P: np.ndarray, Q: np.ndarray) -> tuple[np.ndarray, np.ndarray, float
     return R, t, float(np.degrees(th))
 
 
-def export_clip(clip_id: str, entry: dict, out_dir: Path) -> dict:
+def export_clip(clip_id: str, entry: dict, out_dir: Path, smx: dict | None = None) -> dict:
     g = load_global(clip_id)
     F = len(g["transl"])
     fps = g["fps"]
     impact = impact_frame(entry, g)
     off, origin = normalise(g["joints"], impact)
     joints = g["joints"] + off[:, None, :]
-    fk = smplx_fk(g, load_smplx_model())
+    fk = smplx_fk(g, smx or load_smplx_model())
     R, t, yaw_deg = fit_yaw(fk, g["joints"][:, :22])
     fk_w = fk @ R.T + t                                   # SMPL-X joints in the joints_world frame
     e = np.linalg.norm(fk_w - g["joints"][:, :22], axis=2) * 1000
@@ -226,11 +226,12 @@ def main() -> None:
         ids = sorted(c for c in have if entries[c].get("player_id") == args.player)
     else:
         ap.error("--player or --clips")
+    smx = load_smplx_model()  # once, not per clip
     for cid in ids:
         if cid not in have:
             print(f"skip {cid}: no GVHMR result")
             continue
-        o = export_clip(cid, entries[cid], out_dir)
+        o = export_clip(cid, entries[cid], out_dir, smx)
         print(f"{cid}: {o['n_frames']} f, impact {o['impact_frame']}, FK vs GVHMR joints {o['fk_check']}")
     print("manifest:", write_manifest(out_dir.parent, out_dir))
 

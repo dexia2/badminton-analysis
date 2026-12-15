@@ -99,13 +99,13 @@ def resolve_betas(spec: str, pred: np.ndarray, player: str) -> tuple[str, np.nda
         return spec, pred.astype(np.float64)
     if spec == "gvhmr":
         return spec, pad(gvhmr_betas(player))
-    if spec.startswith("slim"):
+    if spec.startswith("slim") and spec[4:].isdigit():
         # SMPL-X beta 1 is mostly girth: -1 keeps the height (+-1 cm) and takes ~3 cm off the
         # chest / waist width (measured on Lin Dan's avatar). slim10 = beta1 - 1.0, slim20 = - 2.0.
         b = pred.astype(np.float64).copy()
         b[1] -= int(spec[4:]) / 10.0
         return spec, b
-    if spec.startswith("mix"):
+    if spec.startswith("mix") and spec[3:].isdigit():
         a = int(spec[3:]) / 100.0
         return spec, (1 - a) * pred + a * pad(gvhmr_betas(player))
     if "=" in spec:
@@ -238,7 +238,12 @@ def build_variant(core: dict, player: str, spec: str, out_root: Path, min_opacit
     height = None
     if "@" in spec:  # e.g. slim10@1.68 -> "slim10_h168": beta0 fitted to the given height
         spec, hs = spec.split("@", 1)
-        height = float(hs) if hs != "real" else REAL_HEIGHT_M[player]
+        if spec == "smplx_body":
+            raise SystemExit("smplx_body is the GVHMR-betas reference body; '@height' is not supported for it")
+        try:
+            height = float(hs) if hs != "real" else REAL_HEIGHT_M[player]
+        except ValueError:
+            raise SystemExit(f"bad height in {spec}@{hs}: use metres (e.g. @1.68) or @real")
     keep = np.arange(len(core["x0"]))
     if spec == "smplx_body":
         name, betas = spec, resolve_betas("gvhmr", core["betas_pred"].astype(np.float64), player)[1]
@@ -293,7 +298,7 @@ def write_check_json(variant_dir: Path, check_npz: Path, keep: np.ndarray, n: in
     """Sampled LHM++-posed points for the viewer's ?selftest=1 (JS FK + file layout check).
     ``idx`` refers to the written (possibly pruned) PLY; ``posed`` to LHM++'s original points."""
     c = np.load(check_npz)
-    idx = np.random.default_rng(0).choice(len(keep), n, replace=False)
+    idx = np.random.default_rng(0).choice(len(keep), min(n, len(keep)), replace=False)
     (variant_dir / "check.json").write_text(json.dumps({
         "pose": np.round(c["pose"].astype(np.float64), 6).tolist(), "trans": np.round(c["trans"].astype(np.float64), 6).tolist(),
         "idx": idx.tolist(), "posed": np.round(c["posed"][keep[idx]].astype(np.float64), 6).tolist()}))

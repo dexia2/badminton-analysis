@@ -93,6 +93,7 @@ def main() -> None:
     ap.add_argument("--per-view", type=int, default=3)
     ap.add_argument("--n-spread", type=int, default=3)
     ap.add_argument("--probe", type=int, default=0, help="only print torso Lab of big people in N frames")
+    ap.add_argument("--no-cache", action="store_true", help="rescan even if a scan cache exists")
     args = ap.parse_args()
 
     out = args.out_dir.resolve()
@@ -124,9 +125,13 @@ def main() -> None:
 
     # 1) sampled scan (sequential read is much faster than seeking); cached for re-runs
     out.mkdir(parents=True, exist_ok=True)
-    cache = out / f"scan_s{args.stride}_h{int(args.min_height)}_t{int(args.kit_tol)}_{f0}_{f1}.npz"
+    import hashlib
+
+    key = json.dumps([args.video.resolve().name, args.video.stat().st_size, kit.tolist(), args.kit_tol, args.stride,
+                      args.min_height, args.min_conf, f0, f1, Path(args.model).name])
+    cache = out / f"scan_{hashlib.sha1(key.encode()).hexdigest()[:12]}.npz"  # every scan parameter is in the key
     hits = []
-    if cache.exists():
+    if cache.exists() and not args.no_cache:
         z = np.load(cache)
         hits = [(int(f), b, k, float(d)) for f, b, k, d in zip(z["f"], z["box"], z["kp"], z["d"])]
         print(f"scan cache: {cache.name}")
@@ -145,7 +150,7 @@ def main() -> None:
             hits.append((f, m[0], m[1], m[2]))
         if (f - f0) % (args.stride * 1000) == 0:
             print(f"  scanned {f - f0}/{f1 - f0} frames, {len(hits)} hits", flush=True)
-    if hits and not cache.exists():
+    if hits and (args.no_cache or not cache.exists()):
         np.savez(cache, f=[h[0] for h in hits], box=[h[1] for h in hits], kp=[h[2] for h in hits], d=[h[3] for h in hits])
     print(f"{len(hits)} target detections (h>={args.min_height:.0f}px, kit dLab<={args.kit_tol})")
     if not hits:
@@ -176,6 +181,8 @@ def main() -> None:
                           lab_margin=round(-d, 1), view=classify_view(kp, h), spread=round(spread_score(kp, h), 3)))
     views = {v: sum(c.view == v for c in cands) for v in ("front", "back", "left", "right")}
     print(f"{len(cands)} with stillness; views {views}")
+    if not cands:
+        raise SystemExit("no candidate kept its pose over +-2 frames: lower --min-height / --min-conf")
     mo = np.array([c.motion for c in cands])
     still_max, spread_still_max = float(np.percentile(mo, 30)), float(np.percentile(mo, 60))
 
@@ -190,6 +197,8 @@ def main() -> None:
             c.sharpness = round(sharpness(fr, c.bbox), 1)
     cap.release()
     pre = [c for c in pre if c.abs_frame in frames]
+    if not pre:
+        raise SystemExit("no candidate frame could be decoded")
     sh = np.array([c.sharpness for c in pre])
     for c in pre:
         c.score += float((c.sharpness - sh.mean()) / (sh.std() + 1e-6))

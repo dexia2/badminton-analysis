@@ -235,6 +235,7 @@ class Slot {
     this.group.add(this.lines);
     this.avatarKey = null;
     this.clipGen = 0;
+    this.avatarGen = 0;     // only the latest setAvatar() may attach its mesh
     this.ground = null;      // per-frame vertical correction for this avatar's legs (see computeGround)
     this.lastPose = null;    // skip bone uploads while the shown frame does not change
   }
@@ -246,16 +247,17 @@ class Slot {
   async setAvatar(player, variant) {
     const key = player && variant ? `${player}/${variant}` : null;
     if (key === this.avatarKey && (this.mesh || !key)) return;
+    const gen = ++this.avatarGen;  // a generation counter, not the key: A -> B -> A must not attach twice
     this.avatarKey = key;
     this.disposeAvatar();
     if (!key) return;
     try {
       const dir = rel(`${player}/${variant}/`);
       const [skel, skinBuf] = await Promise.all([fetchJSON(dir + 'skeleton.json'), fetchBuf(dir + 'skin.bin')]);
-      if (key !== this.avatarKey) return;
+      if (gen !== this.avatarGen) return;
       const mesh = new SplatMesh({ url: dir + 'avatar.ply', extSplats: isCov, covSplats: isCov });
       await mesh.initialized;
-      if (key !== this.avatarKey) { mesh.dispose(); return; }
+      if (gen !== this.avatarGen) { mesh.dispose(); return; }
       if (mesh.numSplats !== skel.n_splats) { mesh.dispose(); throw new Error(`splat count ${mesh.numSplats} != skeleton ${skel.n_splats}`); }
       const sk = new SplatSkinning({ mesh, numSplats: skel.n_splats, numBones: skel.parents.length, mode: MODE });
       sk.skinData.set(new Uint16Array(skinBuf));
@@ -265,7 +267,7 @@ class Slot {
       this.mesh = mesh; this.skel = skel; this.skinning = sk; this.ground = null; this.lastPose = null;
       this.group.add(mesh);
     } catch (e) {
-      if (key === this.avatarKey) this.avatarKey = null;  // allow a retry
+      if (gen === this.avatarGen) this.avatarKey = null;  // allow a retry
       throw e;
     }
   }
@@ -303,7 +305,7 @@ class Slot {
       if (key !== this.lastPose) {  // updateBones() makes Spark regenerate and re-sort every splat
         const p = lerp3(m.pelvis[f], m.pelvis[f1], a), g = this.ground[f] + (this.ground[f1] - this.ground[f]) * a;
         computeBonesQ(this.skel, frameQuats(m, fx), [p[0], p[1] + g, p[2]], this.G, this.bones);
-        for (let j = 0; j < this.bones.length; j++) {
+        for (let j = 0; j < this.skel.parents.length; j++) {
           if (MODE === SplatSkinningMode.LINEAR_BLEND) this.skinning.setBoneMatrix(j, this.bones[j]);
           else { this.bones[j].decompose(_p, _q, _s); this.skinning.setBoneQuatPos(j, _q, _p); }
         }
@@ -465,7 +467,7 @@ async function selftest() {
     return;
   }
   const buf = await fetchBuf(dir + 'avatar.ply');
-  const head = new TextDecoder().decode(new Uint8Array(buf, 0, 2000));
+  const head = new TextDecoder().decode(new Uint8Array(buf, 0, Math.min(buf.byteLength, 2000)));
   const off = head.indexOf('end_header\n') + 11, nProp = (head.match(/property float/g) || []).length;
   const f32 = new Float32Array(buf.slice(off));
   const skin = s.skinning.skinData;
@@ -511,7 +513,8 @@ renderer.setAnimationLoop(() => {
       const c = new THREE.Vector3();
       let n = 0;
       for (const s of [slots.a, slots.b]) if (s.motion) {
-        const p = s.motion.pelvis[Math.round(s.frameAt(state.t))];
+        const fx = s.frameAt(state.t), f0 = Math.floor(fx), f1 = Math.min(f0 + 1, s.motion.n_frames - 1);
+        const p = lerp3(s.motion.pelvis[f0], s.motion.pelvis[f1], fx - f0);  // same interpolation as pose()
         c.add(s.group.localToWorld(new THREE.Vector3(p[0], 0, p[2]))); n++;
       }
       if (n) {
