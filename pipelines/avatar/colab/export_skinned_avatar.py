@@ -40,7 +40,7 @@ import time
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from run_lhmpp_trial import load_refs, setup  # noqa: E402  (same model build as the trial)
+from run_lhmpp_trial import PLAYER_PREFIX, load_refs, setup  # noqa: E402  (same model build as the trial)
 
 
 def top_k(W: np.ndarray, k: int = 4):
@@ -244,7 +244,7 @@ def main() -> None:
         sub = {"masked": "candidates_masked", "raw": "candidates"}.get(variant, variant)  # or any sub-directory
         paths = [f"{data}/{player}/{sub}/{s}" for s in sets[views]]  # names include .png
         clips = sorted(glob.glob(f"{data}/motions/*"))
-        prefix = "LD_" if player == "lin_dan" else "WSX"
+        prefix = PLAYER_PREFIX.get(player, player)
         clip = next((c for c in clips if os.path.basename(c).startswith(prefix)), None)
         check = None
         if clip:

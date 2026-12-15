@@ -811,7 +811,8 @@ function renderInfo() {
   const dm = $('d-info-more'); if (dm) dm.ontoggle = () => { S.infoMoreOpen = dm.open; };
   const ids = c.avatar_clip_id ? [c.avatar_clip_id] : (c.avatar_clip_ids || []);
   al.innerHTML = ids.length ? '<h2>3D アバター</h2>' + ids.map((id) => {
-    const p = id.startsWith('LD_') ? 'lin_dan' : id.startsWith('WSX') ? 'wang_shixian' : (c.player_id || '');
+    const p = id.startsWith('LD_') ? 'lin_dan' : id.startsWith('WSX') ? 'wang_shixian' :
+      id.startsWith('ASY') ? 'an_seyoung' : (c.player_id || '');
     const href = `avatar_studio.html?a=${encodeURIComponent(p)}&ac=${encodeURIComponent(id)}`;
     return `<a class="btn" target="_blank" rel="noopener" href="${href}">🧍 ${esc(id.replace(/^.*?_s\d+_/, ''))} を開く</a>`;
   }).join('') : '';

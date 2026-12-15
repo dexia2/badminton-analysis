@@ -46,6 +46,8 @@ import numpy as np
 
 LHMPP = "/content/LHM-plusplus"
 MODEL_NAME = "LHMPP-700M-PixelShuffle"
+# motion clip-id prefix per player (work/avatar_lhmpp/data/motions/<prefix>...)
+PLAYER_PREFIX = {"lin_dan": "LD_", "wang_shixian": "WSX-", "an_seyoung": "ASY"}
 BATCH = 40
 
 
@@ -254,7 +256,7 @@ def main() -> None:
     results = {"model": MODEL_NAME, "load_sec": round(time.time() - t_load, 1), "runs": []}
     print("model loaded", results["load_sec"], "s", flush=True)
     clips_all = sorted(os.listdir(os.path.join(data, "motions")))
-    prefix = {"lin_dan": "LD_", "wang_shixian": "WSX-"}
+    prefix = PLAYER_PREFIX
 
     for player in args.players.split(","):
         sets = json.load(open(os.path.join(data, player, "sets.json")))

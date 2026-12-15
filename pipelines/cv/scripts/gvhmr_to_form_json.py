@@ -118,6 +118,14 @@ PLAYER_DEFAULTS: Dict[str, Dict[str, Any]] = {
         "color": "#00b4d8",
         "era_label": "2014 All England",
     },
+    "an_seyoung": {
+        "display_name": "安洗瑩 (An Se-young)",
+        "short_name": "An Se-young",
+        "handedness": "right",
+        "height_m": 1.70,
+        "color": "#2a9d8f",
+        "era_label": "2024 Paris Olympics",
+    },
 }
 
 CATEGORY_LABELS: Dict[str, str] = {

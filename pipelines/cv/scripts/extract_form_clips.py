@@ -64,9 +64,17 @@ CATEGORY_LABELS_JA: Dict[str, str] = {
     "jump_smash": "ジャンピングスマッシュ",
 }
 
+# schema source_dataset for the players studied in this repo (others: custom_other)
+CUSTOM_DATASET: Dict[str, str] = {
+    "lin_dan": "custom_lin_dan",
+    "wang_shixian": "custom_wang_shixian",
+    "an_seyoung": "custom_an_seyoung",
+}
+
 DEFAULT_HANDEDNESS: Dict[str, str] = {
     "lin_dan": "left",
     "wang_shixian": "right",
+    "an_seyoung": "right",
     "lee_chong_wei": "right",
     "chen_long": "right",
     "viktor_axelsen": "right",
@@ -610,7 +618,7 @@ def _make_synthetic_record(
 ) -> Dict[str, Any]:
     return {
         "schema_version": "1.0.0",
-        "source_dataset": "custom_lin_dan" if player_id == "lin_dan" else "custom_wang_shixian",
+        "source_dataset": CUSTOM_DATASET.get(player_id, "custom_other"),
         "match_id": match_id,
         "video_id": f"yt_{match_id}",
         "set_id": 1,

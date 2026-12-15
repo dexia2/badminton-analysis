@@ -118,7 +118,10 @@ RALLY_FACETS = {
                               ("smash", "cut_drop", "clear", "lob", "net", "block", "drive", "serve", "unknown")]),
 }
 # Racket hand (court x grows to the image right; the near player faces away from the camera).
-HANDEDNESS = {"lin_dan": "left", "lee_chong_wei": "right", "wang_shixian": "right", "li_xuerui": "right"}
+HANDEDNESS = {"lin_dan": "left", "lee_chong_wei": "right", "chen_long": "right", "viktor_axelsen": "right",
+              "wang_shixian": "right", "li_xuerui": "right",
+              "an_seyoung": "right", "he_bingjiao": "left", "wang_zhiyi": "right", "akane_yamaguchi": "right",
+              "chen_yufei": "right", "tai_tzu_ying": "right"}
 SIDE_MARGIN_M = 0.25      # contact this far to one side of the body counts as fore / back side
 COURSE_STRAIGHT_M = 0.9   # lateral travel below this -> straight
 COURSE_CROSS_M = 1.5      # crossing the centre line with at least this lateral travel -> cross
@@ -171,7 +174,10 @@ def shot_facets(rec: dict, m: dict, ctx: dict, incoming_group: str | None) -> di
 
 
 PLAYER_LABELS = {
-    "lin_dan": "林丹", "lee_chong_wei": "李宗偉", "wang_shixian": "王適嫻", "li_xuerui": "李雪芮",
+    "lin_dan": "林丹", "lee_chong_wei": "李宗偉", "chen_long": "諶龍", "viktor_axelsen": "アクセルセン",
+    "wang_shixian": "王適嫻", "li_xuerui": "李雪芮",
+    "an_seyoung": "安洗瑩", "he_bingjiao": "何冰嬌", "wang_zhiyi": "王祉怡", "akane_yamaguchi": "山口茜",
+    "chen_yufei": "陳雨菲", "tai_tzu_ying": "戴資穎",
 }
 
 

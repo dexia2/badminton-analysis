@@ -228,6 +228,7 @@
         "lin_dan_prime_2008_2013",
         "lin_dan_late_2014_2019",
         "wang_shixian_career_2010_2016",
+        "an_seyoung_prime_2023_plus",
         "modern_bwf_2018_2022",
         "modern_bwf_2023_plus",
         "pre_115cm_service_rule",
@@ -275,6 +276,7 @@
         "badmintondb",
         "custom_lin_dan",
         "custom_wang_shixian",
+        "custom_an_seyoung",
         "custom_other"
       ],
       "description": "元データの由来ソース。"
@@ -317,7 +319,7 @@
     "player_id": {
       "type": "string",
       "minLength": 1,
-      "description": "打球選手の正規化 ID（例: lin_dan, wang_shixian, lee_chong_wei）。"
+      "description": "打球選手の正規化 ID（例: lin_dan, wang_shixian, an_seyoung, lee_chong_wei）。"
     },
     "opponent_id": {
       "type": ["string", "null"],

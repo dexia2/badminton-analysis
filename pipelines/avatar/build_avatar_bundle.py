@@ -58,9 +58,9 @@ SMPLX_CANDIDATES = [Path(p) for p in (os.environ.get("SMPLX_NEUTRAL_NPZ"),) if p
 SAFE_NAME = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 # slim10 (beta1 - 1) is the default: LHM++'s own betas read as too thick (user review 2026-12-15)
 DEFAULT_ORDER = ["jo15m_pred_h", "slim10_h", "slim10", "pred"]  # jo15m_ = 2015 1080p source; slim10_h = height-fitted
-REAL_HEIGHT_M = {"lin_dan": 1.78, "wang_shixian": 1.68}  # Wikipedia infoboxes (Dec 2026)
-PLAYER_PREFIX = {"lin_dan": "LD_", "wang_shixian": "WSX"}
-DISPLAY = {"lin_dan": "林丹 (Lin Dan)", "wang_shixian": "王適嫻 (Wang Shixian)"}
+REAL_HEIGHT_M = {"lin_dan": 1.78, "wang_shixian": 1.68, "an_seyoung": 1.70}  # Wikipedia / BWF profiles (Dec 2026)
+PLAYER_PREFIX = {"lin_dan": "LD_", "wang_shixian": "WSX", "an_seyoung": "ASY"}  # motion clip-id prefixes
+DISPLAY = {"lin_dan": "林丹 (Lin Dan)", "wang_shixian": "王適嫻 (Wang Shixian)", "an_seyoung": "安洗瑩 (An Se-young)"}
 
 
 # ----------------------------------------------------------------------------- betas
