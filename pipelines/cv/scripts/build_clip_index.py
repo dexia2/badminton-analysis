@@ -97,13 +97,17 @@ REFINE = {
     "overhead_m": 1.9,            # contact height for an overhead (cut / drop)
     "hard_speed_kmh": 140.0,      # incoming shot at least this fast ...
     "hard_angle_deg": 12.0,       # ... and this flat or steeper (or a smash) -> "hard" incoming
-    "fast_drop_kmh": 200.0,       # Stage 4 "drop" this fast and not rising -> really a smash
+    "fast_drop_kmh": 250.0,       # Stage 4 "drop" this fast and not rising -> really a smash
     "lob_apex_m": 3.5,            # a short-return candidate that climbs this high ...
     "lob_flight_ms": 1300.0,      # ... and stays up this long (rising) -> really a lob / lift
     "lob_angle_deg": 15.0,
     "serve_still_m": 0.4,         # first shot of a rally, hitter moved less than this in the 0.6 s before ...
     "serve_contact_m": 1.4,       # ... contact at or below this height, rising -> a serve Stage 4 missed
+    "opp_back_m": 0.4,            # opponent moves this much further from the net within 0.9 s -> a long ball
+    "opp_fwd_m": 0.3,             # a block / short receive must pull the opponent at least this much forward
+    "rear_m": 4.5,                # overhead contact this far back is a cut / drop even after a fast shot
 }
+HARD_FROM = ("drive", "push", "unknown")  # flat shots that count as "hard" when fast (plus smashes)
 SERVES = ("short_service", "long_service")
 
 
@@ -119,8 +123,13 @@ def incoming_info(prev: dict | None) -> dict:
     st = prev.get("stroke_type")
     sp = _speed_kmh(prev)
     ang = (prev.get("shuttle_physics_3d") or {}).get("launch_angle_deg")
-    hard = st not in SERVES and (st == "smash" or (sp is not None and sp >= REFINE["hard_speed_kmh"]
-                                                   and ang is not None and float(ang) <= REFINE["hard_angle_deg"]))
+    # smashes (incl. Stage 4 "drops" that are really smashes) and fast flat drives / pushes. Clears, lobs,
+    # drops and net shots are not "hard": returning them short is a cut / drop or net play, not a block.
+    fast_drop = (st == "drop" and sp is not None and sp >= REFINE["fast_drop_kmh"]
+                 and ang is not None and float(ang) <= 0)
+    flat_fast = (st in HARD_FROM and sp is not None and sp >= REFINE["hard_speed_kmh"]
+                 and ang is not None and float(ang) <= REFINE["hard_angle_deg"])
+    hard = st == "smash" or fast_drop or flat_fast
     return {"stroke_type": st, "speed_kmh": _num(sp, 1), "angle_deg": _num(ang, 1), "is_hard": bool(hard)}
 
 
@@ -150,9 +159,35 @@ def pre_contact_motion(track: dict | None, side: str | None, impact_frame: int |
     return round(math.hypot(a1[0] - a0[0], a1[1] - a0[1]), 3)
 
 
-def refine_group(rec: dict, incoming: dict, motion_m: float | None = None) -> tuple[str, str]:
+def opponent_retreat(track: dict | None, opp_side: str | None, impact_frame: int | None, fps: float,
+                     a: float = 0.0, b: float = 0.9):
+    """Change (m) of the opponent's distance from the net in the 0.9 s after contact; + = moving back.
+
+    A short ball pulls the opponent forward, a lob / long ball sends them back. Robust to tracking jumps.
+    """
+    if not track or opp_side not in ("near", "far") or impact_frame is None:
+        return None
+    pts = []
+    for f in range(int(impact_frame) + round(a * fps), int(impact_frame) + round(b * fps) + 1):
+        xy = ((track.get(f) or {}).get(opp_side) or {}).get("court_xy")
+        if xy:
+            pts.append((float(xy[0]), float(xy[1])))
+    if len(pts) < 6:
+        return None
+    med = lambda v: sorted(v)[len(v) // 2]  # noqa: E731
+    mx, my = med([p[0] for p in pts]), med([p[1] for p in pts])
+    good = [p for p in pts if math.hypot(p[0] - mx, p[1] - my) < 2.0]
+    if len(good) < 6:
+        return None
+    k = max(2, len(good) // 4)
+    return round(med([abs(p[1]) for p in good[-k:]]) - med([abs(p[1]) for p in good[:k]]), 3)
+
+
+def refine_group(rec: dict, incoming: dict, motion_m: float | None = None,
+                 opp_back_m: float | None = None) -> tuple[str, str]:
     """Return (stroke_group, reason). Splits short returns into cut_drop / net / block, and pulls out
-    lobs and serves Stage 4 missed. ``motion_m``: hitter's movement just before contact (first shots)."""
+    lobs and serves Stage 4 missed. ``motion_m``: hitter's movement just before contact (first shots);
+    ``opp_back_m``: how far the opponent moved away from the net right after contact (+ = back)."""
     st = rec.get("stroke_type") or "unknown"
     base = stroke_group(st)
     if st in SERVES:
@@ -183,30 +218,48 @@ def refine_group(rec: dict, incoming: dict, motion_m: float | None = None) -> tu
             else ("clear", "high_lift")
     if st == "drop" and sp is not None and sp >= REFINE["fast_drop_kmh"] and ang is not None and float(ang) <= 0:
         return "smash", "fast_drop"
+    went_long = (opp_back_m >= REFINE["opp_back_m"]) if opp_back_m is not None else not short
+    rising = ang is not None and float(ang) >= REFINE["lob_angle_deg"]
+
+    def net(reason):
+        # a "net" ball that sends the opponent back was lifted, not played short
+        if opp_back_m is not None and opp_back_m >= REFINE["opp_back_m"] and rising:
+            return "lob", "net_lift"
+        return "net", reason
+
     if pd < REFINE["player_at_net_m"]:
-        return "net", "player_at_net"
+        return net("player_at_net")
     if incoming.get("stroke_type") == "net_shot" and pd < REFINE["net_reply_m"]:
-        return "net", "net_reply"
+        return net("net_reply")
     if incoming["is_hard"]:
+        if hz >= REFINE["overhead_m"] and pd >= REFINE["rear_m"]:
+            return "cut_drop", "overhead_mid_rear"
+        if went_long:
+            return ("lob", "long_return") if rising else ("drive", "long_return")
+        if opp_back_m is not None and opp_back_m > -REFINE["opp_fwd_m"]:
+            return ("drive", "flat_exchange") if not rising else (base, "stage4")
         return "block", "hard_incoming"
     if hz >= REFINE["overhead_m"]:
         return "cut_drop", "overhead_mid_rear"
     if hd < REFINE["contact_near_net_m"] and pd < REFINE["player_near_net_m"]:
-        return "net", "contact_near_net"
+        return net("contact_near_net")
     if st == "net_shot":
-        return "net", "soft_short_return"
+        return net("soft_short_return")
     return base, "stage4"
 
 
 REFINE_REASONS = {
     "stage4": "Stage 4 の判定のまま", "fast_drop": "Stage 4 はドロップだが初速が速く下向き → スマッシュ",
     "player_at_net": "打者がネット際（重心がネットから {player_at_net_m} m 未満）",
-    "hard_incoming": "相手の強打（スマッシュ、または {hard_speed_kmh:.0f} km/h 以上の速い球）への短い返球",
+    "hard_incoming": "相手の強打（スマッシュ、または {hard_speed_kmh:.0f} km/h 以上の平らなドライブ・プッシュ）への短い返球",
     "net_reply": "相手のネットショットへの返球（打者がネットから {net_reply_m} m 未満）",
     "contact_near_net": "打点が低くネット近く（{contact_near_net_m} m 未満）",
     "overhead_mid_rear": "中盤〜後方の高い打点（{overhead_m} m 以上）からの短い球",
     "soft_short_return": "強打ではない球への短い返球",
     "high_lift": "高く（頂点 {lob_apex_m} m 以上）長く（{lob_flight_ms:.0f} ms 以上）上がる球 → ロブ／クリア",
+    "net_lift": "ネット前からの球だが、直後に相手が {opp_back_m} m 以上下がった → ロブ（ネット前からの持ち上げ）",
+    "long_return": "強打への返球だが、直後に相手が {opp_back_m} m 以上下がった（または落下点が深い） → 長い返球",
+    "flat_exchange": "強打への返球だが、相手が前に出ていない（{opp_fwd_m} m 未満） → ドライブの打ち合い",
     "missed_serve": "ラリー最初の球で、打つ前 0.6 秒ほぼ静止（{serve_still_m} m 未満）・低い打点（{serve_contact_m} m 以下）・上向き → サーブ",
 }
 
@@ -376,7 +429,12 @@ def build_match(work: Path, root: Path, match_id: str, args, focus: set[str]) ->
             if args.refine and br == 1 and st not in SERVES:
                 motion = pre_contact_motion(load_track(work, match_id, rid), s.get("player_side"),
                                             s.get("frame_num"), fps)
-            g, reason = refine_group(s, incoming, motion) if args.refine else (stroke_group(st), "stage4")
+            opp_back = None
+            if args.refine:
+                opp_back = opponent_retreat(load_track(work, match_id, rid),
+                                            {"near": "far", "far": "near"}.get(s.get("player_side")),
+                                            s.get("frame_num"), fps)
+            g, reason = refine_group(s, incoming, motion, opp_back) if args.refine else (stroke_group(st), "stage4")
             refined[(rid, br)] = g
             com = (s.get("player_kinematics_3d") or {}).get("com_pos_3d")
             hitp = (s.get("shuttle_physics_3d") or {}).get("hit_pos_3d")
@@ -413,6 +471,7 @@ def build_match(work: Path, root: Path, match_id: str, args, focus: set[str]) ->
                             "landing_net_dist_m": _num(abs(landp[1]), 2) if landp else None},
                 "incoming": incoming,
                 "pre_contact_motion_m": motion,
+                "opponent_retreat_m": opp_back,
                 "context": {
                     "shot_index": i + 1,
                     "rally_shots": n,
@@ -798,6 +857,12 @@ def self_test() -> int:
         "low contact near the net, mid court -> net": (refine_group(mk("unknown", -3.3, -1.7, 1.2, 1.2, 30, 30), lob_in)[0], "net"),
         "fast drop -> smash": (refine_group(mk("drop", -7, -6.5, 2.1, 3.0, 300, -4), lob_in)[0], "smash"),
         "fast drive untouched": (refine_group(mk("drive", -4.0, -4.0, 1.5, 2.5, 150, 5), smash_in)[0], "drive"),
+        "block that sends the opponent back -> lob": (refine_group(mk("net_shot", -4.4, -2.9, 1.2, 1.5, 45, 20), smash_in, None, 1.2)[0], "lob"),
+        "block that pulls the opponent in stays block": (refine_group(mk("net_shot", -4.4, -2.9, 1.2, 1.5, 45, 20), smash_in, None, -1.5)[0], "block"),
+        "flat return, opponent stays -> drive": (refine_group(mk("drive", -3.7, -3.0, 1.7, 1.9, 60, 1), drive_in, None, 0.0)[0], "drive"),
+        "overhead from the rear after a fast clear -> cut_drop": (refine_group(mk("drop", -6.2, -5.5, 2.2, 2.4, 72, 4),
+            incoming_info(mk("clear", 5, 5, 2.4, -6, 300, 5)), None, -1.5)[0], "cut_drop"),
+        "hairpin-ish net ball that sends the opponent back -> lob": (refine_group(mk("net_shot", -2.0, -1.0, 1.0, 1.2, 25, 30), lob_in, None, 0.8)[0], "lob"),
         "lob untouched": (refine_group(mk("lob", -1.5, -1.0, 1.0, 6.0, 90, 35), smash_in)[0], "lob"),
         "serve is not a hard incoming shot": (serve_in["is_hard"], False),
         "high long net lift -> lob": (refine_group({**mk("drop", -2.0, -1.5, 2.4, 1.2, 40, 62),
