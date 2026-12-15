@@ -10,7 +10,7 @@
     export_avatar_motion.py) and is NOT in the repo. Serve the repo root locally:
         python3 -m http.server 8000
         open http://localhost:8000/sim/viewer/avatar_studio.html
-    Query: ?a=<player>&av=<betas>&ac=<clip>  (b / bv / bc for the second slot)
+    Query: ?a=<player>&av=<betas>&ac=<clip>&am=1  (b / bv / bc / bm for the second slot; am / bm = mirrored)
            ?manifest=<url>  ?mode=lbs|dq  ?selftest=1
   -->
   <script type="importmap">
@@ -47,6 +47,11 @@
     #hud b { color:var(--text); }
     #msg { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center;
       color:var(--muted); padding:40px; pointer-events:none; white-space:pre-line; }
+    #telemetry { position:absolute; left:12px; bottom:58px; font-variant-numeric: tabular-nums; font-size:12px;
+      color:var(--text); background:rgba(17,20,24,.72); border:1px solid var(--line); border-radius:8px; padding:6px 10px;
+      pointer-events:none; white-space:pre; display:none; }
+    #telemetry .a { color:var(--accent); } #telemetry .b { color:var(--b); }
+    input[type=number] { background:#0f1318; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:3px 5px; }
     #bar { position:absolute; left:12px; right:12px; bottom:10px; display:flex; gap:8px; align-items:center;
       background:rgba(17,20,24,.82); border:1px solid var(--line); border-radius:8px; padding:6px 10px; }
     #bar input { flex:1; }
@@ -63,11 +68,22 @@
       <label>選手</label><select id="a-player"></select>
       <label>体型（betas）</label><select id="a-variant"></select>
       <label>クリップ</label><select id="a-clip"></select>
+      <div class="chk"><input type="checkbox" id="a-mirror"><span>左右反転（鏡像の動き）</span></div>
     </fieldset>
     <fieldset class="slotB"><legend>B（比較・任意）</legend>
       <label>選手</label><select id="b-player"></select>
       <label>体型（betas）</label><select id="b-variant"></select>
       <label>クリップ</label><select id="b-clip"></select>
+      <div class="chk"><input type="checkbox" id="b-mirror"><span>左右反転（鏡像の動き）</span></div>
+      <label>B の時間のずらし <span id="b-offset-v">0 ms</span></label>
+      <input type="range" id="b-offset" min="-120" max="120" step="4" value="0" />
+    </fieldset>
+    <fieldset><legend>区間ループ</legend>
+      <div class="chk"><input type="checkbox" id="loop-on"><span>インパクトの前後だけを繰り返す</span></div>
+      <div class="row">
+        <input type="number" id="loop-start" value="-350" step="10" style="width:80px"> ms 〜
+        <input type="number" id="loop-end" value="100" step="10" style="width:80px"> ms
+      </div>
     </fieldset>
 
     <fieldset><legend>表示</legend>
@@ -75,6 +91,7 @@
       <div class="chk"><input type="checkbox" id="show-skel"><span>GVHMR 骨格（棒人形）</span></div>
       <div class="chk"><input type="checkbox" id="show-racket" checked><span>ラケット（推定）</span></div>
       <div class="chk"><input type="checkbox" id="show-trail" checked><span>ラケットのヘッドの軌跡（0.5 秒）</span></div>
+      <div class="chk"><input type="checkbox" id="show-telemetry" checked><span>重心・関節角度の数値</span></div>
       <div class="chk"><input type="checkbox" id="show-grid" checked><span>床グリッド</span></div>
       <div class="chk"><input type="checkbox" id="follow" checked><span>カメラを骨盤に追従</span></div>
       <div class="chk"><input type="checkbox" id="align" checked><span>インパクト時の向きを揃える</span></div>
@@ -96,6 +113,7 @@
   </div>
   <div id="stage">
     <div id="hud"></div>
+    <div id="telemetry"></div>
     <div id="msg">読み込み中…</div>
     <div id="bar">
       <button id="play">⏸</button>
@@ -204,6 +222,48 @@ function computeBonesQ(skel, quats, rootPos, G, bones, extra = null) {
   }
 }
 
+// ---------------------------------------------------------------- mirror + telemetry
+// Mirror across the x = 0 plane (the impact pelvis): swap left / right joints, axis-angle
+// (x, y, z) -> (x, -y, -z) (= M R M with M = diag(-1, 1, 1)), positions x -> -x.
+const LR_PAIRS = [[1, 2], [4, 5], [7, 8], [10, 11], [13, 14], [16, 17], [18, 19], [20, 21], [22, 23]];
+const PARTNER = Array.from({ length: 24 }, (_, i) => i);
+for (const [l, r] of LR_PAIRS) { PARTNER[l] = r; PARTNER[r] = l; }
+function mirrorMotion(m) {
+  const flipAA = (a, o) => [a[o], -a[o + 1], -a[o + 2]];
+  const body = m.body_aa.map((row) => {
+    const out = new Array(63);
+    for (let j = 1; j <= 21; j++) {
+      const v = flipAA(row, 3 * (PARTNER[j] - 1));
+      out[3 * (j - 1)] = v[0]; out[3 * (j - 1) + 1] = v[1]; out[3 * (j - 1) + 2] = v[2];
+    }
+    return out;
+  });
+  return { ...m, clip_id: `${m.clip_id}|mirror`, mirrored: true,
+    root_aa: m.root_aa.map((r) => flipAA(r, 0)), body_aa: body,
+    pelvis: m.pelvis.map((p) => [-p[0], p[1], p[2]]),
+    joints24: m.joints24.map((J) => J.map((_, i) => { const q = J[PARTNER[i]]; return [-q[0], q[1], q[2]]; })) };
+}
+// Form Studio's telemetry (pipelines/cv/scripts/gvhmr_to_form_json.py), on the GVHMR 24 joints, y-up
+const COM_WEIGHTS = [[0, 0.26], [3, 0.14], [6, 0.14], [9, 0.10], [12, 0.03], [15, 0.05], [1, 0.04], [2, 0.04],
+  [4, 0.04], [5, 0.04], [7, 0.02], [8, 0.02], [16, 0.02], [17, 0.02], [18, 0.01], [19, 0.01], [20, 0.01], [21, 0.01]];
+function angle3(a, b, c) {
+  const u = new THREE.Vector3(a[0] - b[0], a[1] - b[1], a[2] - b[2]).normalize();
+  const v = new THREE.Vector3(c[0] - b[0], c[1] - b[1], c[2] - b[2]).normalize();
+  return THREE.MathUtils.radToDeg(Math.acos(THREE.MathUtils.clamp(u.dot(v), -1, 1)));
+}
+function telemetry(J, hand) {
+  let com = 0;
+  for (const [i, w] of COM_WEIGHTS) com += J[i][1] * w;
+  // shoulder line vs hip line in the horizontal plane (Form Studio's x / y of z-up = three x / -z)
+  let diff = Math.atan2(-(J[17][2] - J[16][2]), J[17][0] - J[16][0]) - Math.atan2(-(J[2][2] - J[1][2]), J[2][0] - J[1][0]);
+  while (diff > Math.PI) diff -= 2 * Math.PI;
+  while (diff < -Math.PI) diff += 2 * Math.PI;
+  const L = hand === 'left';
+  return { com: Math.max(0, com), twist: THREE.MathUtils.radToDeg(diff),
+    elbow: L ? angle3(J[16], J[18], J[20]) : angle3(J[17], J[19], J[21]),
+    knee: L ? angle3(J[1], J[4], J[7]) : angle3(J[2], J[5], J[8]) };
+}
+
 // ---------------------------------------------------------------- racket (estimated: fixed grip)
 // GVHMR gives no hand pose and the racket itself is not measured (see work/avatar_lhmpp/racket/RESULTS.md),
 // so the racket is rigidly attached to the dominant wrist with a forehand "handshake" grip.
@@ -304,6 +364,7 @@ class Slot {
     this.ground = null;      // per-frame vertical correction for this avatar's legs (see computeGround)
     this.lastPose = null;    // skip bone uploads while the shown frame does not change
     this.player = null; this.hand = null; this.grip = null; this.rest = null;
+    this.rawMotion = null; this.mirror = false; this.joints = null;
     this.racket = new THREE.Group();          // matrix = wrist bone (zero pose -> posed)
     this.racket.matrixAutoUpdate = false;
     this.racketInner = buildRacket();         // matrix = racket frame in the zero pose
@@ -348,21 +409,37 @@ class Slot {
       mesh.skinning = sk;
       mesh.updateGenerator();
       this.mesh = mesh; this.skel = skel; this.skinning = sk; this.ground = null; this.lastPose = null;
-      this.player = player; this.hand = HANDEDNESS[player] || 'right';
-      this.grip = gripQuats(this.hand);
-      this.rest = racketRest(skel, this.hand);
-      this.racketInner.matrix.copy(this.rest.matrix);
+      this.player = player;
+      this.setHand();
       this.group.add(mesh);
     } catch (e) {
       if (gen === this.avatarGen) this.avatarKey = null;  // allow a retry
       throw e;
     }
   }
+  /** Dominant hand (swapped when the motion is mirrored): grip pose + racket frame. */
+  setHand() {
+    if (!this.skel || !this.player) return;
+    const base = HANDEDNESS[this.player] || 'right';
+    this.hand = this.mirror ? (base === 'left' ? 'right' : 'left') : base;
+    this.grip = gripQuats(this.hand);
+    this.rest = racketRest(this.skel, this.hand);
+    this.racketInner.matrix.copy(this.rest.matrix);
+    this.lastPose = null;
+  }
+  setMirror(on) {
+    this.mirror = on;
+    this.motion = this.rawMotion && on ? mirrorMotion(this.rawMotion) : this.rawMotion;
+    this.ground = null; this.lastPose = null;
+    this.setHand();
+  }
   async setClip(file) {
     const gen = ++this.clipGen;  // only the latest selection may land
     const m = file ? await fetchJSON(rel(file)) : null;
     if (gen !== this.clipGen) return;
-    this.motion = m; this.ground = null; this.lastPose = null;
+    this.rawMotion = m;
+    this.motion = m && this.mirror ? mirrorMotion(m) : m;
+    this.ground = null; this.lastPose = null;
   }
   /** Form Studio grounding, redone with this avatar's own legs (they differ in length from
    *  GVHMR's): floor = 5th percentile of the lowest ankle/foot joint; frames below it are lifted. */
@@ -435,6 +512,7 @@ class Slot {
       this.trail.visible = $('show-racket').checked && $('show-trail').checked;
     }
     const pos = this.lines.geometry.attributes.position.array, J0 = m.joints24[f], J1 = m.joints24[f1], par = m.joints24_parents;
+    this.joints = J0.map((p, i) => [0, 1, 2].map((c) => p[c] + (J1[i][c] - p[c]) * a));
     let k = 0;
     for (let j = 1; j < par.length; j++) {
       for (const i of [j, par[j]]) for (let c = 0; c < 3; c++) pos[k++] = J0[i][c] + (J1[i][c] - J0[i][c]) * a;
@@ -555,6 +633,8 @@ async function init() {
     document.querySelectorAll('#speeds button').forEach((x) => x.classList.toggle('active', x === b));
   });
   $('align').onchange = () => setCam(state.cam);
+  for (const id of ['a', 'b']) $(`${id}-mirror`).onchange = () => { slots[id].setMirror($(`${id}-mirror`).checked); layout(); };
+  $('b-offset').oninput = () => { $('b-offset-v').textContent = `${$('b-offset').value} ms`; };
   $('show-trail').onchange = () => { slots.a.lastPose = null; slots.b.lastPose = null; };
   $('show-grid').onchange = () => { grid.visible = floor.visible = $('show-grid').checked; };
   $('play').onclick = () => { state.playing = !state.playing; $('play').textContent = state.playing ? '⏸' : '▶'; };
@@ -571,8 +651,11 @@ async function init() {
       state.t += (e.code === 'ArrowRight' ? 1 : -1) / fps;
     }
   });
+  for (const id of ['a', 'b']) if (params.get(`${id}m`)) $(`${id}-mirror`).checked = true;  // ?am=1 / ?bm=1
   await applySlot('a');
   if ($('b-player').value) await applySlot('b');
+  for (const id of ['a', 'b']) if ($(`${id}-mirror`).checked) slots[id].setMirror(true);
+  layout();
   if (params.get('selftest')) await selftest();
 }
 
@@ -624,14 +707,31 @@ renderer.setAnimationLoop(() => {
   fpsAcc += dt; fpsN++;
   if (fpsAcc > 0.5) { fpsShown = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; }
   if (slots.a.motion || slots.b.motion) {
+    let lo = state.tMin, hi = state.tMax;
+    if ($('loop-on').checked) {  // A-B loop around the impact
+      lo = Math.max(state.tMin, (+$('loop-start').value || 0) / 1000);
+      hi = Math.min(state.tMax, (+$('loop-end').value || 0) / 1000);
+      if (hi <= lo) { lo = state.tMin; hi = state.tMax; }
+    }
     if (state.playing) {
       state.t += dt * state.speed;
-      if (state.t > state.tMax) state.t = state.tMin;
+      if (state.t > hi) state.t = lo;
     }
-    state.t = Math.max(state.tMin, Math.min(state.tMax, state.t));
+    state.t = Math.max(lo, Math.min(hi, state.t));
     let fA = 0;
-    for (const s of [slots.a, slots.b]) if (s.motion) { const f = s.frameAt(state.t); s.pose(f); if (s === slots.a) fA = f; }
-    else s.pose(0);
+    const offB = (+$('b-offset').value || 0) / 1000;  // fine sync of B (25 fps impacts are +-20 ms)
+    for (const s of [slots.a, slots.b]) if (s.motion) {
+      const f = s.frameAt(state.t + (s === slots.b ? offB : 0)); s.pose(f); if (s === slots.a) fA = f;
+    } else s.pose(0);
+    const tel = $('telemetry');
+    tel.style.display = $('show-telemetry').checked && (slots.a.motion || slots.b.motion) ? 'block' : 'none';
+    if (tel.style.display === 'block') {
+      tel.innerHTML = [['a', slots.a], ['b', slots.b]].filter(([, s]) => s.motion && s.joints).map(([id, s]) => {
+        const v = telemetry(s.joints, s.hand || HANDEDNESS[s.player] || 'right');
+        return `<span class="${id}">${id.toUpperCase()}</span> 重心高 ${v.com.toFixed(2)} m  体幹ひねり ${v.twist.toFixed(0)}°  `
+          + `利き腕の肘 ${v.elbow.toFixed(0)}°  前脚の膝 ${v.knee.toFixed(0)}°${s.mirror ? '  （反転）' : ''}`;
+      }).join('\n');
+    }
     if (!$('scrub').matches(':active')) $('scrub').value = Math.round(1000 * (state.t - state.tMin) / Math.max(1e-6, state.tMax - state.tMin));
     $('tlabel').textContent = `${state.t >= 0 ? '+' : ''}${(state.t * 1000).toFixed(0)} ms  f${fA.toFixed(1)}`;
     if ($('follow').checked) {
