@@ -123,3 +123,11 @@ python pipelines/avatar/select_avatar_frames_video.py --video work/raw_videos/WS
 Viewer: fractional frames (slerp between the 25 fps frames) for smooth slow motion; A / B are turned so
 their impact facing is +Z ("インパクト時の向きを揃える") and placed along the camera's right vector;
 each avatar is grounded with its own legs.
+
+Racket: the viewer attaches an **estimated** racket to the dominant wrist with a fixed forehand
+"handshake" grip (fingers of the dominant hand closed on the handle, face parallel to the palm) and
+draws the head path of the last 0.5 s coloured by speed. It is not measured: the racket experiment
+(`racket_observations.py`, `fit_racket.py` on branch feat/racket-experiment, results in
+`work/avatar_lhmpp/racket/RESULTS.md`) found that the 3D shaft depth is not identifiable from the
+broadcast clips (two mirror solutions; a body-collision prior made it look determined but flipped
+under cm-level noise), so the face angle and the depth direction can differ from reality.

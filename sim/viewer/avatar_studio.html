@@ -73,6 +73,8 @@
     <fieldset><legend>表示</legend>
       <div class="chk"><input type="checkbox" id="show-avatar" checked><span>アバター</span></div>
       <div class="chk"><input type="checkbox" id="show-skel"><span>GVHMR 骨格（棒人形）</span></div>
+      <div class="chk"><input type="checkbox" id="show-racket" checked><span>ラケット（推定）</span></div>
+      <div class="chk"><input type="checkbox" id="show-trail" checked><span>ラケットのヘッドの軌跡（0.5 秒）</span></div>
       <div class="chk"><input type="checkbox" id="show-grid" checked><span>床グリッド</span></div>
       <div class="chk"><input type="checkbox" id="follow" checked><span>カメラを骨盤に追従</span></div>
       <div class="chk"><input type="checkbox" id="align" checked><span>インパクト時の向きを揃える</span></div>
@@ -88,6 +90,7 @@
         <button data-s="0.5">0.5×</button><button data-s="1" class="active">1×</button>
       </div>
       <div class="note">A と B はインパクトの瞬間で揃えて再生します。B は左右に 1.4 m ずらして並べます。</div>
+      <div class="note">ラケットは手首に一定の握り（フォアハンドの握手グリップ）で固定した<b>推定</b>です。映像から測った向きではないので、面の角度や奥行きの向きは実際と異なることがあります（work/avatar_lhmpp/racket/RESULTS.md）。軌跡の色は速さ（青＝遅い、赤＝速い）。</div>
     </fieldset>
     <div class="note" id="info"></div>
   </div>
@@ -133,6 +136,10 @@ const isCov = MODE === SplatSkinningMode.LINEAR_BLEND;
 const spark = new SparkRenderer({ renderer, covSplats: isCov, accumExtSplats: isCov });
 scene.add(spark);
 
+scene.add(new THREE.HemisphereLight(0xffffff, 0x334455, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.4);
+sun.position.set(2, 5, 3);
+scene.add(sun);
 const grid = new THREE.GridHelper(8, 16, 0x3a4350, 0x262c35);
 scene.add(grid);
 const floor = new THREE.Mesh(new THREE.PlaneGeometry(8, 8),
@@ -181,10 +188,10 @@ function computeBones(skel, rootAA, bodyAA, rootPos, G, bones) {
   computeBonesQ(skel, _quats, rootPos, G, bones);
 }
 /** bones[j] = T(rootPos - J0) * G_j * T(-J_j): maps zero-pose points to posed world points. */
-function computeBonesQ(skel, quats, rootPos, G, bones) {
+function computeBonesQ(skel, quats, rootPos, G, bones, extra = null) {
   const J = skel.rest_joints, par = skel.parents, n = J.length;
   for (let j = 0; j < n; j++) {
-    if (j <= 21) _q.copy(quats[j]); else _q.set(0, 0, 0, 1);
+    if (j <= 21) _q.copy(quats[j]); else if (extra && extra[j]) _q.copy(extra[j]); else _q.set(0, 0, 0, 1);
     const p = par[j];
     if (p < 0) _p.set(J[j][0], J[j][1], J[j][2]);
     else _p.set(J[j][0] - J[p][0], J[j][1] - J[p][1], J[j][2] - J[p][2]);
@@ -195,6 +202,64 @@ function computeBonesQ(skel, quats, rootPos, G, bones) {
   for (let j = 0; j < n; j++) {
     bones[j].copy(G[j]).multiply(_L.makeTranslation(-J[j][0], -J[j][1], -J[j][2])).premultiply(_T);
   }
+}
+
+// ---------------------------------------------------------------- racket (estimated: fixed grip)
+// GVHMR gives no hand pose and the racket itself is not measured (see work/avatar_lhmpp/racket/RESULTS.md),
+// so the racket is rigidly attached to the dominant wrist with a forehand "handshake" grip.
+const HANDEDNESS = { lin_dan: 'left', wang_shixian: 'right' };
+const RACKET = { butt: -0.08, handleTop: 0.12, throat: 0.295, head: 0.44, headA: 0.115, headB: 0.145 };
+const TRAIL_SEC = 0.5, TRAIL_N = 26;
+/** Finger joint rotations (SMPL-X 25-39 left / 40-54 right) that close the dominant hand on a grip.
+ *  Zero pose: left fingers point +x, right fingers -x, palms -y, thumbs +z; curling towards the
+ *  palm is a rotation about -z (left) / +z (right). */
+function gripQuats(hand) {
+  const out = new Array(55).fill(null), side = hand === 'left' ? -1 : 1, b = hand === 'left' ? 25 : 40;
+  const curl = [[40, 55, 30], [60, 70, 35], [70, 70, 35], [65, 70, 35]];  // index, middle, pinky, ring (deg)
+  curl.forEach((angs, fi) => angs.forEach((deg, k) => {
+    out[b + 3 * fi + k] = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, side), THREE.MathUtils.degToRad(deg));
+  }));
+  [30, 20, 20].forEach((deg, k) => {  // thumb: wrap over the handle (about x, towards the palm)
+    out[b + 12 + k] = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), THREE.MathUtils.degToRad(deg));
+  });
+  return out;
+}
+/** Racket frame in the avatar's zero pose: origin = palm grip point, +Y = shaft, +Z = face normal
+ *  (parallel to the palm), built from the avatar's own rest joints. */
+function racketRest(skel, hand) {
+  const J = skel.rest_joints, w = hand === 'left' ? 20 : 21, mid = hand === 'left' ? 28 : 43;
+  const W = new THREE.Vector3(...J[w]), M = new THREE.Vector3(...J[mid]);
+  const grip = W.clone().lerp(M, 0.55).add(new THREE.Vector3(0, -0.02, 0));
+  const d = new THREE.Vector3(hand === 'left' ? 0.45 : -0.45, 0, 0.9).normalize();
+  const palm = new THREE.Vector3(0, -1, 0);
+  const n = palm.clone().addScaledVector(d, -palm.dot(d)).normalize();
+  const x = new THREE.Vector3().crossVectors(d, n);
+  return { matrix: new THREE.Matrix4().makeBasis(x, d, n).setPosition(grip), wrist: w };
+}
+function buildRacket() {
+  const g = new THREE.Group();
+  const dark = new THREE.MeshStandardMaterial({ color: 0x1d2b4f, roughness: 0.45, metalness: 0.3 });
+  const handleMat = new THREE.MeshStandardMaterial({ color: 0xe8e8e8, roughness: 0.8 });
+  const cyl = (r, y0, y1, mat) => {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, y1 - y0, 12), mat);
+    m.position.y = (y0 + y1) / 2;
+    return m;
+  };
+  g.add(cyl(0.014, RACKET.butt, RACKET.handleTop, handleMat));
+  g.add(cyl(0.0045, RACKET.handleTop, RACKET.throat + 0.01, dark));
+  class Rim extends THREE.Curve {
+    getPoint(t, out = new THREE.Vector3()) {
+      const a = 2 * Math.PI * t;
+      return out.set(RACKET.headA * Math.cos(a), RACKET.head + RACKET.headB * Math.sin(a), 0);
+    }
+  }
+  g.add(new THREE.Mesh(new THREE.TubeGeometry(new Rim(), 64, 0.0055, 8, true), dark));
+  const strings = new THREE.Mesh(new THREE.CircleGeometry(1, 48),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false }));
+  strings.scale.set(RACKET.headA, RACKET.headB, 1);
+  strings.position.y = RACKET.head;
+  g.add(strings);
+  return g;
 }
 
 // ---------------------------------------------------------------- data
@@ -238,11 +303,29 @@ class Slot {
     this.avatarGen = 0;     // only the latest setAvatar() may attach its mesh
     this.ground = null;      // per-frame vertical correction for this avatar's legs (see computeGround)
     this.lastPose = null;    // skip bone uploads while the shown frame does not change
+    this.player = null; this.hand = null; this.grip = null; this.rest = null;
+    this.racket = new THREE.Group();          // matrix = wrist bone (zero pose -> posed)
+    this.racket.matrixAutoUpdate = false;
+    this.racketInner = buildRacket();         // matrix = racket frame in the zero pose
+    this.racketInner.matrixAutoUpdate = false;
+    this.racket.add(this.racketInner);
+    this.racket.visible = false;
+    this.group.add(this.racket);
+    const tg = new THREE.BufferGeometry();
+    tg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TRAIL_N * 3), 3));
+    tg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(TRAIL_N * 3), 3));
+    this.trail = new THREE.Line(tg, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.95 }));
+    this.trail.frustumCulled = false;
+    this.trail.visible = false;
+    this.group.add(this.trail);
+    this.tG = Array.from({ length: 55 }, () => new THREE.Matrix4());
+    this.tB = Array.from({ length: 55 }, () => new THREE.Matrix4());
   }
   disposeAvatar() {
     if (this.mesh) { this.group.remove(this.mesh); this.mesh.dispose(); }
     if (this.skinning) { this.skinning.skinTexture.dispose(); this.skinning.boneTexture.dispose(); }
     this.mesh = null; this.skinning = null; this.skel = null; this.ground = null; this.lastPose = null;
+    this.racket.visible = false; this.trail.visible = false;
   }
   async setAvatar(player, variant) {
     const key = player && variant ? `${player}/${variant}` : null;
@@ -265,6 +348,10 @@ class Slot {
       mesh.skinning = sk;
       mesh.updateGenerator();
       this.mesh = mesh; this.skel = skel; this.skinning = sk; this.ground = null; this.lastPose = null;
+      this.player = player; this.hand = HANDEDNESS[player] || 'right';
+      this.grip = gripQuats(this.hand);
+      this.rest = racketRest(skel, this.hand);
+      this.racketInner.matrix.copy(this.rest.matrix);
       this.group.add(mesh);
     } catch (e) {
       if (gen === this.avatarGen) this.avatarKey = null;  // allow a retry
@@ -291,6 +378,31 @@ class Slot {
     this.ground = Float32Array.from(low, (y) => -floor + Math.max(0, floor - y));
     this.lastPose = null;
   }
+  bonesAt(fx, G, bones) {
+    const m = this.motion, f = Math.floor(fx), f1 = Math.min(f + 1, m.n_frames - 1), a = fx - f;
+    const p = lerp3(m.pelvis[f], m.pelvis[f1], a), g = this.ground[f] + (this.ground[f1] - this.ground[f]) * a;
+    computeBonesQ(this.skel, frameQuats(m, fx), [p[0], p[1] + g, p[2]], G, bones, this.grip);
+  }
+  /** Head-centre path over the last TRAIL_SEC, coloured by speed (blue slow -> red fast). */
+  updateTrail(fx) {
+    const m = this.motion, pos = this.trail.geometry.attributes.position.array, col = this.trail.geometry.attributes.color.array;
+    const head = new THREE.Vector3(), prev = new THREE.Vector3(), M = new THREE.Matrix4(), c = new THREE.Color();
+    const dt = TRAIL_SEC / (TRAIL_N - 1);
+    for (let k = 0; k < TRAIL_N; k++) {
+      const fk = Math.max(0, fx - (TRAIL_N - 1 - k) * dt * m.fps);
+      this.bonesAt(fk, this.tG, this.tB);
+      M.multiplyMatrices(this.tB[this.rest.wrist], this.rest.matrix);
+      head.set(0, RACKET.head, 0).applyMatrix4(M);
+      const v = k ? head.distanceTo(prev) / dt : 0;
+      c.setHSL(0.66 * (1 - Math.min(v / 20, 1)), 0.9, 0.55);  // 0 -> 20 m/s
+      pos.set([head.x, head.y, head.z], 3 * k);
+      col.set([c.r, c.g, c.b], 3 * k);
+      if (k === 1) col.set([c.r, c.g, c.b], 0);
+      prev.copy(head);
+    }
+    this.trail.geometry.attributes.position.needsUpdate = true;
+    this.trail.geometry.attributes.color.needsUpdate = true;
+  }
   frameAt(tRel) {  // fractional frame: slow motion is interpolated, not stepped
     const m = this.motion;
     return Math.max(0, Math.min(m.n_frames - 1, m.impact_frame + tRel * m.fps));
@@ -298,21 +410,29 @@ class Slot {
   pose(fx) {
     const f = Math.floor(fx), f1 = Math.min(f + 1, (this.motion?.n_frames || 1) - 1), a = fx - f;
     const m = this.motion;
-    if (!m) { this.lines.visible = false; if (this.mesh) this.mesh.visible = false; return; }
+    if (!m) {
+      this.lines.visible = false; this.racket.visible = false; this.trail.visible = false;
+      if (this.mesh) this.mesh.visible = false;
+      return;
+    }
     if (this.mesh && this.skel) {
       if (!this.ground) this.computeGround();
       const key = `${this.avatarKey}|${m.clip_id}|${fx.toFixed(3)}`;
       if (key !== this.lastPose) {  // updateBones() makes Spark regenerate and re-sort every splat
-        const p = lerp3(m.pelvis[f], m.pelvis[f1], a), g = this.ground[f] + (this.ground[f1] - this.ground[f]) * a;
-        computeBonesQ(this.skel, frameQuats(m, fx), [p[0], p[1] + g, p[2]], this.G, this.bones);
+        this.bonesAt(fx, this.G, this.bones);
         for (let j = 0; j < this.skel.parents.length; j++) {
           if (MODE === SplatSkinningMode.LINEAR_BLEND) this.skinning.setBoneMatrix(j, this.bones[j]);
           else { this.bones[j].decompose(_p, _q, _s); this.skinning.setBoneQuatPos(j, _q, _p); }
         }
         this.skinning.updateBones();
+        this.racket.matrix.copy(this.bones[this.rest.wrist]);
+        this.racket.matrixWorldNeedsUpdate = true;
+        if ($('show-trail').checked) this.updateTrail(fx);
         this.lastPose = key;
       }
       this.mesh.visible = $('show-avatar').checked;
+      this.racket.visible = $('show-racket').checked;
+      this.trail.visible = $('show-racket').checked && $('show-trail').checked;
     }
     const pos = this.lines.geometry.attributes.position.array, J0 = m.joints24[f], J1 = m.joints24[f1], par = m.joints24_parents;
     let k = 0;
@@ -435,6 +555,7 @@ async function init() {
     document.querySelectorAll('#speeds button').forEach((x) => x.classList.toggle('active', x === b));
   });
   $('align').onchange = () => setCam(state.cam);
+  $('show-trail').onchange = () => { slots.a.lastPose = null; slots.b.lastPose = null; };
   $('show-grid').onchange = () => { grid.visible = floor.visible = $('show-grid').checked; };
   $('play').onclick = () => { state.playing = !state.playing; $('play').textContent = state.playing ? '⏸' : '▶'; };
   $('impact').onclick = () => { state.t = 0; state.playing = false; $('play').textContent = '▶'; };
