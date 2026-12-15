@@ -135,7 +135,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--rallies", required=True, type=Path, help="rallies.json from rally_segmenter.py.")
     ap.add_argument("--out-dir", required=True, type=Path, help="Bundle output dir (e.g. work/colab_bundle/<match_id>).")
     ap.add_argument("--ingest-manifest", type=Path, default=None, help="Optional ingest_and_filter.py manifest.json.")
-    ap.add_argument("--player", default="", help="Player id (lin_dan / wang_shixian) recorded in the manifest.")
+    ap.add_argument("--player", default="", help="Player id (lin_dan / wang_shixian / an_seyoung) recorded in the manifest.")
     ap.add_argument("--era", default="", help="Era policy id recorded in the manifest (e.g. lin_dan_2012).")
     ap.add_argument("--pad-sec", type=float, default=0.5, help="Extra context added before/after each rally.")
     ap.add_argument("--crf", type=int, default=20, help="x264 CRF (default 20; visually lossless-ish for tracking).")
