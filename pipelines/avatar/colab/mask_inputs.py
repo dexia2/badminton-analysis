@@ -54,7 +54,20 @@ def stage_person(in_dir: str, work: str) -> None:
         print(stem, "person px", int((out > 0).sum()))
 
 
-def stage_matte(in_dir: str, work: str, out_dir: str, lhmpp: str, dilate_px: int) -> None:
+def despill_green(bgr: np.ndarray, alpha: np.ndarray) -> np.ndarray:
+    """Court-green spill on hair, skin and white kit: cap G at max(R, B) inside the person.
+
+    Neutral and warm colours (skin, red / orange / white kit) already have G <= max(R, B) and are
+    left alone; only greenish pixels are pulled back to neutral."""
+    f = bgr.astype(np.float32)
+    g_cap = np.maximum(f[..., 0], f[..., 2])
+    g = np.where(alpha[..., 0] > 0.02, np.minimum(f[..., 1], g_cap), f[..., 1])
+    f[..., 1] = g
+    return np.clip(f, 0, 255).astype(np.uint8)
+
+
+def stage_matte(in_dir: str, work: str, out_dir: str, lhmpp: str, dilate_px: int, despill: bool = True,
+                raw_out_dir: str | None = None) -> None:
     import torch
     from torchvision import transforms
 
@@ -88,8 +101,12 @@ def stage_matte(in_dir: str, work: str, out_dir: str, lhmpp: str, dilate_px: int
             continue
         gate = cv2.GaussianBlur(cv2.dilate(person, k).astype(np.float32) / 255.0, (0, 0), 2)
         alpha = np.clip(matte * gate, 0, 1)[..., None]
-        out = (bgr.astype(np.float32) * alpha + 255.0 * (1 - alpha)).astype(np.uint8)
+        src = despill_green(bgr, alpha) if despill else bgr
+        out = (src.astype(np.float32) * alpha + 255.0 * (1 - alpha)).astype(np.uint8)
         cv2.imwrite(os.path.join(out_dir, f"{stem}.png"), out)
+        if raw_out_dir:  # background kept, only the person despilled ("raw" variant input)
+            os.makedirs(raw_out_dir, exist_ok=True)
+            cv2.imwrite(os.path.join(raw_out_dir, f"{stem}.png"), src)
         vis = [bgr, cv2.cvtColor((matte * 255).astype(np.uint8), cv2.COLOR_GRAY2BGR), out]
         rows.append(np.hstack([cv2.resize(v, (w // 2, h // 2)) for v in vis]))
         print(stem, "alpha mean", round(float(alpha.mean()), 3))
@@ -110,11 +127,15 @@ def main() -> None:
     ap.add_argument("--out-dir")
     ap.add_argument("--lhmpp", default="/content/LHM-plusplus")
     ap.add_argument("--dilate-px", type=int, default=6)
+    ap.add_argument("--no-despill", action="store_true", help="keep court-green spill on the person")
+    ap.add_argument("--raw-out-dir", help="also write the despilled frame with its background kept")
     a = ap.parse_args()
+    if a.stage == "matte" and not a.out_dir:
+        ap.error("--stage matte needs --out-dir")
     if a.stage == "person":
         stage_person(a.in_dir, a.work)
     else:
-        stage_matte(a.in_dir, a.work, a.out_dir, a.lhmpp, a.dilate_px)
+        stage_matte(a.in_dir, a.work, a.out_dir, a.lhmpp, a.dilate_px, not a.no_despill, a.raw_out_dir)
 
 
 if __name__ == "__main__":

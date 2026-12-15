@@ -2,7 +2,7 @@
 
 > **この文書について**
 > - Deep Research（2026-12-14）による調査レポートを整形して保存したもの。最終確認日：2026年12月14日。
-> - **ステップ 1〜4 は 2026-12-15 に手元で検証した**（下の「検証結果」節）。ステップ 5〜6（スキニングウェイトの書き出し、Spark での再生）と、そこで使う API 名・版番号はまだ検証していない。
+> - **ステップ 1〜6 は 2026-12-15 に手元で検証した**（下の 2 つの「検証結果」節）。
 > - 調査前に確認済みだった前提：LHM++ 公式リポジトリ（aigc3d/LHM-plusplus、コードは Apache-2.0、LHMPP-700M、`to_gs_ply.py`、8 視点で VRAM 8 GB 以上）、Spark 2.0（World Labs、MIT、2026 年 4 月、LBS スキニングは実験的機能）。
 > - 生成したアバター・入力フレーム・PLY は `work/`（gitignore 済み）に置き、**公開しない**。このリポジトリは公開リポジトリである。
 > - 調査に使ったプロンプトは末尾の付録にある。
@@ -53,6 +53,32 @@ LHM++ のコミット 906b5d9（2026-05-29）を Colab L4 で動かした。実�
 - **品質**
   - 入力 1 枚だと背中の柄が消える。4 枚と 8 枚の差は小さい。
   - 放送カメラ視点では、ニューラル描画と 3DGS のみの描画の差はほとんど見えない。
+
+## 検証結果（2026-12-15、ステップ 5〜6：スキニングの書き出しとブラウザ再生）
+
+コードは `pipelines/avatar/colab/export_skinned_avatar.py`（Colab）、`pipelines/avatar/build_avatar_bundle.py` と `export_avatar_motion.py`（Mac）、`sim/viewer/avatar_studio.html`（ビューア）。
+
+- **LHM++ の姿勢付けは、ゼロ姿勢に直した後は普通の SMPL-X の LBS**（`transform_to_posed_verts_from_neutral_pose`）。
+  - 流れ：標準姿勢の点 ＋ 予測オフセット → ボクセルのスキニングウェイトでゼロ姿勢へ → `shape_dirs · betas` を足す → `J(betas)` の関節変換で LBS。
+  - ガイドの「方法 A」のとおり内部から重みを取り出し、ゼロ姿勢の点・体型の基底・関節の求め方を `core.npz` に保存した。
+  - 自前で組み直した LBS は LHM++ 自身の姿勢付けと一致した（最大 0.001 mm）。上位 4 ボーン・8 ビット重み（Spark の形式）にすると、平均 0.8〜1.0 mm、最大 8〜13 mm。
+  - 書き出した PLY・スキン・骨格を読み戻した確認と、ビューアの JavaScript（`?selftest=1`）でも同じ値（平均 0.77 mm）。
+- **体型（betas）はゼロ姿勢で後から足されている**（`use_id_info=False`）。服や髪のオフセットはそのままで、体型だけを Mac 上で差し替えられる。
+- **「胴体が太い」の原因は、LHM++ が推定した体型**。
+  - 不透明なガウシアンは体の表面より平均 1.5〜2 cm 内側にあり、見た目の輪郭は推定体型の SMPL-X の体とほぼ同じ幅になる（林丹の胸の幅：輪郭 37 cm、体 39 cm）。
+  - 推定体型は身長 1.77 m で実際の林丹に近い。GVHMR の体型は細いが 1.63 m と小柄すぎる。
+  - β1 を −1 すると、身長を保ったまま胸・腰の幅が約 3 cm、厚みが 2〜4 cm 減る。これを `slim10`（−2 は `slim20`）として用意した。
+- **GVHMR の動き**
+  - `work/gvhmr_final/*.npz` の `joints_world` は、GVHMR の世界座標を y 軸まわりに回し、最初のフレームの骨盤を原点に移したもの（`smpl_params_global` とは向きが違う）。
+  - クリップごとにこのヨー角を推定してルートの向きに掛けた。順運動学の関節との差は平均 2 cm（SMPL と SMPL-X の関節の差）。
+  - ビューアは毎フレーム、アバターのルート関節を GVHMR の骨盤の位置に置く。そのため LHM++ の描画で必要だった J_pelvis の補正は要らない。配置は Form Studio と同じ（インパクト時の骨盤が x=z=0、床が y=0）。
+- **Spark 2.4.0 と Three.js 0.180.0**（jsDelivr の importmap）
+  - `SplatSkinning`：ボーンは最大 256 本、1 スプラットあたり 4 本、重みは 8 ビット。`skinData` は `uint16 = weight_u8 | bone << 8`。
+  - LBS（`SplatSkinningMode.LINEAR_BLEND`）を使うには、`SplatMesh({extSplats: true, covSplats: true})` と `SparkRenderer({covSplats: true, accumExtSplats: true})` が必要。後者が無いと "Generator must be provided" になる。
+  - 静止姿勢の行列は単位行列のままにして、`setBoneMatrix` に SMPL-X の相対変換を毎フレーム渡す。
+  - スキニングを付けたら `mesh.updateGenerator()`、毎フレーム `skinning.updateBones()` を呼ぶ。
+  - 16 万スプラットのアバター 2 体を並べても、Mac の Chrome で 58〜60 fps。
+- **データ量**（1 選手・1 体型）：PLY 10 MB ＋ スキン 1.2 MB ＋ 骨格 8 KB。動きは 35 クリップで計 3 MB（JSON）。
 
 ## 結論
 

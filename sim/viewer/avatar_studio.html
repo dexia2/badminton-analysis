@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Avatar Studio — 3DGS アバター再生</title>
+  <!--
+    3D Gaussian avatars (LHM++) driven by GVHMR SMPL-X motion, rendered with Spark 2.x skinning.
+    Data comes from work/avatar_lhmpp/web/ (built by pipelines/avatar/build_avatar_bundle.py and
+    export_avatar_motion.py) and is NOT in the repo. Serve the repo root locally:
+        python3 -m http.server 8000
+        open http://localhost:8000/sim/viewer/avatar_studio.html
+    Query: ?a=<player>&av=<betas>&ac=<clip>  (b / bv / bc for the second slot)
+           ?manifest=<url>  ?mode=lbs|dq  ?selftest=1
+  -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
+      "@sparkjsdev/spark": "https://cdn.jsdelivr.net/npm/@sparkjsdev/spark@2.4.0/dist/spark.module.js"
+    }
+  }
+  </script>
+  <style>
+    :root { --bg:#111418; --panel:#1b2027; --line:#2c333d; --text:#e6e9ee; --muted:#9aa4b2; --accent:#e0a526; --b:#4ea1ff; }
+    * { box-sizing: border-box; }
+    html, body { margin:0; height:100%; background:var(--bg); color:var(--text);
+      font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif; }
+    #app { display:grid; grid-template-columns: 300px 1fr; height:100%; }
+    #panel { background:var(--panel); border-right:1px solid var(--line); padding:14px; overflow:auto; }
+    #panel h1 { font-size:15px; margin:0 0 2px; }
+    #panel .sub { color:var(--muted); font-size:11px; margin-bottom:12px; }
+    fieldset { border:1px solid var(--line); border-radius:8px; margin:0 0 12px; padding:8px 10px 10px; }
+    legend { color:var(--muted); font-size:11px; padding:0 4px; }
+    label { display:block; color:var(--muted); font-size:11px; margin:6px 0 2px; }
+    select, input[type=range] { width:100%; }
+    select { background:#0f1318; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:4px 6px; }
+    .row { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+    button { background:#0f1318; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:4px 9px; cursor:pointer; }
+    button.active { border-color:var(--accent); color:var(--accent); }
+    .chk { display:flex; align-items:center; gap:6px; color:var(--text); font-size:12px; margin:4px 0; }
+    .slotA legend { color:var(--accent); } .slotB legend { color:var(--b); }
+    #stage { position:relative; }
+    #stage canvas { display:block; }
+    #hud { position:absolute; left:12px; top:10px; font-variant-numeric: tabular-nums; color:var(--muted); pointer-events:none; }
+    #hud b { color:var(--text); }
+    #msg { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center;
+      color:var(--muted); padding:40px; pointer-events:none; white-space:pre-line; }
+    #bar { position:absolute; left:12px; right:12px; bottom:10px; display:flex; gap:8px; align-items:center;
+      background:rgba(17,20,24,.82); border:1px solid var(--line); border-radius:8px; padding:6px 10px; }
+    #bar input { flex:1; }
+    .note { color:var(--muted); font-size:11px; margin-top:6px; }
+  </style>
+</head>
+<body>
+<div id="app">
+  <div id="panel">
+    <h1>Avatar Studio</h1>
+    <div class="sub">LHM++ 3DGS アバター × GVHMR 動作 × Spark 2.4 スキニング</div>
+
+    <fieldset class="slotA"><legend>A</legend>
+      <label>選手</label><select id="a-player"></select>
+      <label>体型（betas）</label><select id="a-variant"></select>
+      <label>クリップ</label><select id="a-clip"></select>
+    </fieldset>
+    <fieldset class="slotB"><legend>B（比較・任意）</legend>
+      <label>選手</label><select id="b-player"></select>
+      <label>体型（betas）</label><select id="b-variant"></select>
+      <label>クリップ</label><select id="b-clip"></select>
+    </fieldset>
+
+    <fieldset><legend>表示</legend>
+      <div class="chk"><input type="checkbox" id="show-avatar" checked><span>アバター</span></div>
+      <div class="chk"><input type="checkbox" id="show-skel"><span>GVHMR 骨格（棒人形）</span></div>
+      <div class="chk"><input type="checkbox" id="show-racket" checked><span>ラケット（推定）</span></div>
+      <div class="chk"><input type="checkbox" id="show-trail" checked><span>ラケットのヘッドの軌跡（0.5 秒）</span></div>
+      <div class="chk"><input type="checkbox" id="show-grid" checked><span>床グリッド</span></div>
+      <div class="chk"><input type="checkbox" id="follow" checked><span>カメラを骨盤に追従</span></div>
+      <div class="chk"><input type="checkbox" id="align" checked><span>インパクト時の向きを揃える</span></div>
+      <label>カメラ</label>
+      <div class="row" id="cams">
+        <button data-cam="front">正面</button><button data-cam="side">横</button>
+        <button data-cam="back">背面</button><button data-cam="threeq" class="active">3/4</button>
+        <button data-cam="top">上</button>
+      </div>
+      <label>速度</label>
+      <div class="row" id="speeds">
+        <button data-s="0.1">0.1×</button><button data-s="0.25">0.25×</button>
+        <button data-s="0.5">0.5×</button><button data-s="1" class="active">1×</button>
+      </div>
+      <div class="note">A と B はインパクトの瞬間で揃えて再生します。B は左右に 1.4 m ずらして並べます。</div>
+      <div class="note">ラケットは手首に一定の握り（フォアハンドの握手グリップ）で固定した<b>推定</b>です。映像から測った向きではないので、面の角度や奥行きの向きは実際と異なることがあります（work/avatar_lhmpp/racket/RESULTS.md）。軌跡の色は速さ（青＝遅い、赤＝速い）。</div>
+    </fieldset>
+    <div class="note" id="info"></div>
+  </div>
+  <div id="stage">
+    <div id="hud"></div>
+    <div id="msg">読み込み中…</div>
+    <div id="bar">
+      <button id="play">⏸</button>
+      <button id="impact" title="インパクトへ">◎</button>
+      <input type="range" id="scrub" min="0" max="1000" value="0" />
+      <span id="tlabel" style="min-width:120px;text-align:right;font-variant-numeric:tabular-nums"></span>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { SparkRenderer, SplatMesh, SplatSkinning, SplatSkinningMode } from '@sparkjsdev/spark';
+
+const params = new URLSearchParams(location.search);
+const MANIFEST = params.get('manifest') || '../../work/avatar_lhmpp/web/manifest.json';
+const MODE = (params.get('mode') || 'lbs').toLowerCase() === 'dq'
+  ? SplatSkinningMode.DUAL_QUATERNION : SplatSkinningMode.LINEAR_BLEND;
+const SIDE_X = 0.7;
+const $ = (id) => document.getElementById(id);
+const msg = (t) => { $('msg').textContent = t || ''; };
+
+// ---------------------------------------------------------------- scene
+const stage = $('stage');
+const renderer = new THREE.WebGLRenderer({ antialias: false });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+stage.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x15191f);
+const camera = new THREE.PerspectiveCamera(40, 1, 0.05, 100);
+camera.position.set(2.6, 1.6, 3.2);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 1.0, 0);
+controls.enableDamping = true;
+const isCov = MODE === SplatSkinningMode.LINEAR_BLEND;
+// LBS needs covariance splats; with covSplats the accumulator must use the extended encoding too
+const spark = new SparkRenderer({ renderer, covSplats: isCov, accumExtSplats: isCov });
+scene.add(spark);
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x334455, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.4);
+sun.position.set(2, 5, 3);
+scene.add(sun);
+const grid = new THREE.GridHelper(8, 16, 0x3a4350, 0x262c35);
+scene.add(grid);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(8, 8),
+  new THREE.MeshBasicMaterial({ color: 0x1f6b4a, transparent: true, opacity: 0.25, depthWrite: false }));
+floor.rotation.x = -Math.PI / 2;
+floor.position.y = -0.002;
+scene.add(floor);
+
+function resize() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  renderer.setSize(w, h, false);
+  renderer.domElement.style.width = w + 'px';
+  renderer.domElement.style.height = h + 'px';
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ---------------------------------------------------------------- SMPL-X FK
+const _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _one = new THREE.Vector3(1, 1, 1);
+const _L = new THREE.Matrix4(), _T = new THREE.Matrix4();
+function aaToQuat(x, y, z, q) {
+  const th = Math.hypot(x, y, z);
+  if (th < 1e-12) return q.set(0, 0, 0, 1);
+  const s = Math.sin(th / 2) / th;
+  return q.set(x * s, y * s, z * s, Math.cos(th / 2));
+}
+const _quats = Array.from({ length: 22 }, () => new THREE.Quaternion());
+const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion();
+/** Joint rotations of frame fx (fractional: slerp between the two neighbouring 25 fps frames). */
+function frameQuats(m, fx, out = _quats) {
+  const f0 = Math.floor(fx), f1 = Math.min(f0 + 1, m.n_frames - 1), a = fx - f0;
+  for (let j = 0; j < 22; j++) {
+    const A = j === 0 ? m.root_aa[f0] : m.body_aa[f0], B = j === 0 ? m.root_aa[f1] : m.body_aa[f1], o = j === 0 ? 0 : 3 * (j - 1);
+    aaToQuat(A[o], A[o + 1], A[o + 2], _qa);
+    if (a > 0) { aaToQuat(B[o], B[o + 1], B[o + 2], _qb); _qa.slerp(_qb, a); }
+    out[j].copy(_qa);
+  }
+  return out;
+}
+const lerp3 = (A, B, a) => [A[0] + (B[0] - A[0]) * a, A[1] + (B[1] - A[1]) * a, A[2] + (B[2] - A[2]) * a];
+function computeBones(skel, rootAA, bodyAA, rootPos, G, bones) {
+  aaToQuat(rootAA[0], rootAA[1], rootAA[2], _quats[0]);
+  for (let j = 1; j <= 21; j++) aaToQuat(bodyAA[3 * (j - 1)], bodyAA[3 * (j - 1) + 1], bodyAA[3 * (j - 1) + 2], _quats[j]);
+  computeBonesQ(skel, _quats, rootPos, G, bones);
+}
+/** bones[j] = T(rootPos - J0) * G_j * T(-J_j): maps zero-pose points to posed world points. */
+function computeBonesQ(skel, quats, rootPos, G, bones, extra = null) {
+  const J = skel.rest_joints, par = skel.parents, n = J.length;
+  for (let j = 0; j < n; j++) {
+    if (j <= 21) _q.copy(quats[j]); else if (extra && extra[j]) _q.copy(extra[j]); else _q.set(0, 0, 0, 1);
+    const p = par[j];
+    if (p < 0) _p.set(J[j][0], J[j][1], J[j][2]);
+    else _p.set(J[j][0] - J[p][0], J[j][1] - J[p][1], J[j][2] - J[p][2]);
+    _L.compose(_p, _q, _one);
+    if (p < 0) G[j].copy(_L); else G[j].multiplyMatrices(G[p], _L);
+  }
+  _T.makeTranslation(rootPos[0] - J[0][0], rootPos[1] - J[0][1], rootPos[2] - J[0][2]);
+  for (let j = 0; j < n; j++) {
+    bones[j].copy(G[j]).multiply(_L.makeTranslation(-J[j][0], -J[j][1], -J[j][2])).premultiply(_T);
+  }
+}
+
+// ---------------------------------------------------------------- racket (estimated: fixed grip)
+// GVHMR gives no hand pose and the racket itself is not measured (see work/avatar_lhmpp/racket/RESULTS.md),
+// so the racket is rigidly attached to the dominant wrist with a forehand "handshake" grip.
+const HANDEDNESS = { lin_dan: 'left', wang_shixian: 'right' };
+const RACKET = { butt: -0.08, handleTop: 0.12, throat: 0.295, head: 0.44, headA: 0.115, headB: 0.145 };
+const TRAIL_SEC = 0.5, TRAIL_N = 26;
+/** Finger joint rotations (SMPL-X 25-39 left / 40-54 right) that close the dominant hand on a grip.
+ *  Zero pose: left fingers point +x, right fingers -x, palms -y, thumbs +z; curling towards the
+ *  palm is a rotation about -z (left) / +z (right). */
+function gripQuats(hand) {
+  const out = new Array(55).fill(null), side = hand === 'left' ? -1 : 1, b = hand === 'left' ? 25 : 40;
+  const curl = [[40, 55, 30], [60, 70, 35], [70, 70, 35], [65, 70, 35]];  // index, middle, pinky, ring (deg)
+  curl.forEach((angs, fi) => angs.forEach((deg, k) => {
+    out[b + 3 * fi + k] = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, side), THREE.MathUtils.degToRad(deg));
+  }));
+  [30, 20, 20].forEach((deg, k) => {  // thumb: wrap over the handle (about x, towards the palm)
+    out[b + 12 + k] = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), THREE.MathUtils.degToRad(deg));
+  });
+  return out;
+}
+/** Racket frame in the avatar's zero pose: origin = palm grip point, +Y = shaft, +Z = face normal
+ *  (parallel to the palm), built from the avatar's own rest joints. */
+function racketRest(skel, hand) {
+  const J = skel.rest_joints, w = hand === 'left' ? 20 : 21, mid = hand === 'left' ? 28 : 43;
+  const W = new THREE.Vector3(...J[w]), M = new THREE.Vector3(...J[mid]);
+  const grip = W.clone().lerp(M, 0.55).add(new THREE.Vector3(0, -0.02, 0));
+  const d = new THREE.Vector3(hand === 'left' ? 0.45 : -0.45, 0, 0.9).normalize();
+  const palm = new THREE.Vector3(0, -1, 0);
+  const n = palm.clone().addScaledVector(d, -palm.dot(d)).normalize();
+  const x = new THREE.Vector3().crossVectors(d, n);
+  return { matrix: new THREE.Matrix4().makeBasis(x, d, n).setPosition(grip), wrist: w };
+}
+function buildRacket() {
+  const g = new THREE.Group();
+  const dark = new THREE.MeshStandardMaterial({ color: 0x1d2b4f, roughness: 0.45, metalness: 0.3 });
+  const handleMat = new THREE.MeshStandardMaterial({ color: 0xe8e8e8, roughness: 0.8 });
+  const cyl = (r, y0, y1, mat) => {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, y1 - y0, 12), mat);
+    m.position.y = (y0 + y1) / 2;
+    return m;
+  };
+  g.add(cyl(0.014, RACKET.butt, RACKET.handleTop, handleMat));
+  g.add(cyl(0.0045, RACKET.handleTop, RACKET.throat + 0.01, dark));
+  class Rim extends THREE.Curve {
+    getPoint(t, out = new THREE.Vector3()) {
+      const a = 2 * Math.PI * t;
+      return out.set(RACKET.headA * Math.cos(a), RACKET.head + RACKET.headB * Math.sin(a), 0);
+    }
+  }
+  g.add(new THREE.Mesh(new THREE.TubeGeometry(new Rim(), 64, 0.0055, 8, true), dark));
+  const strings = new THREE.Mesh(new THREE.CircleGeometry(1, 48),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false }));
+  strings.scale.set(RACKET.headA, RACKET.headB, 1);
+  strings.position.y = RACKET.head;
+  g.add(strings);
+  return g;
+}
+
+// ---------------------------------------------------------------- data
+const cache = new Map();
+async function fetchJSON(url) {
+  if (!cache.has(url)) {
+    const p = fetch(url).then((r) => { if (!r.ok) throw new Error(`${r.status} ${url}`); return r.json(); });
+    p.catch(() => cache.delete(url));  // let a failed request be retried
+    cache.set(url, p);
+  }
+  return cache.get(url);
+}
+const bufCache = new Map();
+async function fetchBuf(url) {
+  if (!bufCache.has(url)) {
+    const p = fetch(url).then((r) => { if (!r.ok) throw new Error(`${r.status} ${url}`); return r.arrayBuffer(); });
+    p.catch(() => bufCache.delete(url));
+    bufCache.set(url, p);
+  }
+  return bufCache.get(url);
+}
+const base = new URL(MANIFEST, location.href);
+const rel = (p) => new URL(p, base).href;
+
+class Slot {
+  constructor(name, color, offsetX) {
+    this.name = name;
+    this.group = new THREE.Group();
+    this.group.position.x = offsetX;
+    scene.add(this.group);
+    this.mesh = null; this.skel = null; this.motion = null; this.skinning = null;
+    this.G = Array.from({ length: 55 }, () => new THREE.Matrix4());
+    this.bones = Array.from({ length: 55 }, () => new THREE.Matrix4());
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(23 * 2 * 3), 3));
+    this.lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true }));
+    this.lines.renderOrder = 10;
+    this.group.add(this.lines);
+    this.avatarKey = null;
+    this.clipGen = 0;
+    this.avatarGen = 0;     // only the latest setAvatar() may attach its mesh
+    this.ground = null;      // per-frame vertical correction for this avatar's legs (see computeGround)
+    this.lastPose = null;    // skip bone uploads while the shown frame does not change
+    this.player = null; this.hand = null; this.grip = null; this.rest = null;
+    this.racket = new THREE.Group();          // matrix = wrist bone (zero pose -> posed)
+    this.racket.matrixAutoUpdate = false;
+    this.racketInner = buildRacket();         // matrix = racket frame in the zero pose
+    this.racketInner.matrixAutoUpdate = false;
+    this.racket.add(this.racketInner);
+    this.racket.visible = false;
+    this.group.add(this.racket);
+    const tg = new THREE.BufferGeometry();
+    tg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TRAIL_N * 3), 3));
+    tg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(TRAIL_N * 3), 3));
+    this.trail = new THREE.Line(tg, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.95 }));
+    this.trail.frustumCulled = false;
+    this.trail.visible = false;
+    this.group.add(this.trail);
+    this.tG = Array.from({ length: 55 }, () => new THREE.Matrix4());
+    this.tB = Array.from({ length: 55 }, () => new THREE.Matrix4());
+  }
+  disposeAvatar() {
+    if (this.mesh) { this.group.remove(this.mesh); this.mesh.dispose(); }
+    if (this.skinning) { this.skinning.skinTexture.dispose(); this.skinning.boneTexture.dispose(); }
+    this.mesh = null; this.skinning = null; this.skel = null; this.ground = null; this.lastPose = null;
+    this.racket.visible = false; this.trail.visible = false;
+  }
+  async setAvatar(player, variant) {
+    const key = player && variant ? `${player}/${variant}` : null;
+    if (key === this.avatarKey && (this.mesh || !key)) return;
+    const gen = ++this.avatarGen;  // a generation counter, not the key: A -> B -> A must not attach twice
+    this.avatarKey = key;
+    this.disposeAvatar();
+    if (!key) return;
+    try {
+      const dir = rel(`${player}/${variant}/`);
+      const [skel, skinBuf] = await Promise.all([fetchJSON(dir + 'skeleton.json'), fetchBuf(dir + 'skin.bin')]);
+      if (gen !== this.avatarGen) return;
+      const mesh = new SplatMesh({ url: dir + 'avatar.ply', extSplats: isCov, covSplats: isCov });
+      await mesh.initialized;
+      if (gen !== this.avatarGen) { mesh.dispose(); return; }
+      if (mesh.numSplats !== skel.n_splats) { mesh.dispose(); throw new Error(`splat count ${mesh.numSplats} != skeleton ${skel.n_splats}`); }
+      const sk = new SplatSkinning({ mesh, numSplats: skel.n_splats, numBones: skel.parents.length, mode: MODE });
+      sk.skinData.set(new Uint16Array(skinBuf));
+      sk.skinTexture.needsUpdate = true;
+      mesh.skinning = sk;
+      mesh.updateGenerator();
+      this.mesh = mesh; this.skel = skel; this.skinning = sk; this.ground = null; this.lastPose = null;
+      this.player = player; this.hand = HANDEDNESS[player] || 'right';
+      this.grip = gripQuats(this.hand);
+      this.rest = racketRest(skel, this.hand);
+      this.racketInner.matrix.copy(this.rest.matrix);
+      this.group.add(mesh);
+    } catch (e) {
+      if (gen === this.avatarGen) this.avatarKey = null;  // allow a retry
+      throw e;
+    }
+  }
+  async setClip(file) {
+    const gen = ++this.clipGen;  // only the latest selection may land
+    const m = file ? await fetchJSON(rel(file)) : null;
+    if (gen !== this.clipGen) return;
+    this.motion = m; this.ground = null; this.lastPose = null;
+  }
+  /** Form Studio grounding, redone with this avatar's own legs (they differ in length from
+   *  GVHMR's): floor = 5th percentile of the lowest ankle/foot joint; frames below it are lifted. */
+  computeGround() {
+    const m = this.motion, skel = this.skel, J = skel.rest_joints, feet = [7, 8, 10, 11];
+    const low = new Float32Array(m.n_frames), v = new THREE.Vector3();
+    for (let f = 0; f < m.n_frames; f++) {
+      computeBones(skel, m.root_aa[f], m.body_aa[f], m.pelvis[f], this.G, this.bones);
+      low[f] = Math.min(...feet.map((j) => v.set(J[j][0], J[j][1], J[j][2]).applyMatrix4(this.bones[j]).y));
+    }
+    const sorted = [...low].sort((a, b) => a - b);
+    const floor = sorted[Math.max(0, Math.min(sorted.length - 1, Math.floor(0.05 * (sorted.length - 1))))];
+    this.ground = Float32Array.from(low, (y) => -floor + Math.max(0, floor - y));
+    this.lastPose = null;
+  }
+  bonesAt(fx, G, bones) {
+    const m = this.motion, f = Math.floor(fx), f1 = Math.min(f + 1, m.n_frames - 1), a = fx - f;
+    const p = lerp3(m.pelvis[f], m.pelvis[f1], a), g = this.ground[f] + (this.ground[f1] - this.ground[f]) * a;
+    computeBonesQ(this.skel, frameQuats(m, fx), [p[0], p[1] + g, p[2]], G, bones, this.grip);
+  }
+  /** Head-centre path over the last TRAIL_SEC, coloured by speed (blue slow -> red fast). */
+  updateTrail(fx) {
+    const m = this.motion, pos = this.trail.geometry.attributes.position.array, col = this.trail.geometry.attributes.color.array;
+    const head = new THREE.Vector3(), prev = new THREE.Vector3(), M = new THREE.Matrix4(), c = new THREE.Color();
+    const dt = TRAIL_SEC / (TRAIL_N - 1);
+    for (let k = 0; k < TRAIL_N; k++) {
+      const fk = Math.max(0, fx - (TRAIL_N - 1 - k) * dt * m.fps);
+      this.bonesAt(fk, this.tG, this.tB);
+      M.multiplyMatrices(this.tB[this.rest.wrist], this.rest.matrix);
+      head.set(0, RACKET.head, 0).applyMatrix4(M);
+      const v = k ? head.distanceTo(prev) / dt : 0;
+      c.setHSL(0.66 * (1 - Math.min(v / 20, 1)), 0.9, 0.55);  // 0 -> 20 m/s
+      pos.set([head.x, head.y, head.z], 3 * k);
+      col.set([c.r, c.g, c.b], 3 * k);
+      if (k === 1) col.set([c.r, c.g, c.b], 0);
+      prev.copy(head);
+    }
+    this.trail.geometry.attributes.position.needsUpdate = true;
+    this.trail.geometry.attributes.color.needsUpdate = true;
+  }
+  frameAt(tRel) {  // fractional frame: slow motion is interpolated, not stepped
+    const m = this.motion;
+    return Math.max(0, Math.min(m.n_frames - 1, m.impact_frame + tRel * m.fps));
+  }
+  pose(fx) {
+    const f = Math.floor(fx), f1 = Math.min(f + 1, (this.motion?.n_frames || 1) - 1), a = fx - f;
+    const m = this.motion;
+    if (!m) {
+      this.lines.visible = false; this.racket.visible = false; this.trail.visible = false;
+      if (this.mesh) this.mesh.visible = false;
+      return;
+    }
+    if (this.mesh && this.skel) {
+      if (!this.ground) this.computeGround();
+      const key = `${this.avatarKey}|${m.clip_id}|${fx.toFixed(3)}`;
+      if (key !== this.lastPose) {  // updateBones() makes Spark regenerate and re-sort every splat
+        this.bonesAt(fx, this.G, this.bones);
+        for (let j = 0; j < this.skel.parents.length; j++) {
+          if (MODE === SplatSkinningMode.LINEAR_BLEND) this.skinning.setBoneMatrix(j, this.bones[j]);
+          else { this.bones[j].decompose(_p, _q, _s); this.skinning.setBoneQuatPos(j, _q, _p); }
+        }
+        this.skinning.updateBones();
+        this.racket.matrix.copy(this.bones[this.rest.wrist]);
+        this.racket.matrixWorldNeedsUpdate = true;
+        if ($('show-trail').checked) this.updateTrail(fx);
+        this.lastPose = key;
+      }
+      this.mesh.visible = $('show-avatar').checked;
+      this.racket.visible = $('show-racket').checked;
+      this.trail.visible = $('show-racket').checked && $('show-trail').checked;
+    }
+    const pos = this.lines.geometry.attributes.position.array, J0 = m.joints24[f], J1 = m.joints24[f1], par = m.joints24_parents;
+    let k = 0;
+    for (let j = 1; j < par.length; j++) {
+      for (const i of [j, par[j]]) for (let c = 0; c < 3; c++) pos[k++] = J0[i][c] + (J1[i][c] - J0[i][c]) * a;
+    }
+    this.lines.geometry.attributes.position.needsUpdate = true;
+    this.lines.visible = $('show-skel').checked;
+  }
+}
+
+// ---------------------------------------------------------------- UI
+let manifest = null;
+const slots = { a: new Slot('A', 0xe0a526, 0), b: new Slot('B', 0x4ea1ff, 0) };
+const state = { playing: true, speed: 1, t: 0, tMin: -1, tMax: 1, cam: 'threeq' };
+window.__avatarStudio = { slots, state };  // for console checks
+
+function fillSelect(sel, items, value, empty) {
+  sel.innerHTML = '';
+  if (empty) sel.append(new Option(empty, ''));
+  for (const [v, t] of items) sel.append(new Option(t, v));
+  if (value !== undefined && [...sel.options].some((o) => o.value === value)) sel.value = value;
+}
+const VARIANT_LABEL = { pred: 'LHM++ 推定', slim10: '細め（β1 −1）', slim20: 'さらに細め（β1 −2）',
+  gvhmr: 'GVHMR 推定（小柄）', mix50: '中間（50%）', smplx_body: 'SMPL-X 素体（服なし・参考）' };
+const VARIANT_ORDER = ['slim10_h', 'pred', 'slim10', 'slim20', 'gvhmr', 'mix50', 'smplx_body'];
+// variant prefix = appearance source (another match): m = background removed, d = green despilled, r = raw
+const SOURCE_LABEL = { jo15m: '2015・背景除去', jo15d: '2015・緑除去', jo15r: '2015・元画像' };
+function variantLabel(v) {
+  const src = v.match(/^([a-z]+\d+[a-z]?)_(.*)$/);
+  if (src && SOURCE_LABEL[src[1]]) return `${variantLabel(src[2])}［${SOURCE_LABEL[src[1]]}］`;
+  const h = v.match(/^(.*)_h(\d+)$/);  // e.g. slim10_h168: beta0 fitted to the real height
+  if (h) return `${VARIANT_LABEL[h[1]] || h[1]}・身長 ${(h[2] / 100).toFixed(2)} m`;
+  return VARIANT_LABEL[v] || v;
+}
+const orderOf = (v) => { const i = VARIANT_ORDER.findIndex((p) => v === p || (p.endsWith('_h') && v.startsWith(p))); return i < 0 ? 99 : i; };
+function refreshSlotSelects(id, keepClip) {
+  const p = $(`${id}-player`).value;
+  const pl = manifest.players[p];
+  const vs = pl ? [...pl.variants].sort((a, b) => orderOf(a) - orderOf(b)) : [];
+  fillSelect($(`${id}-variant`), vs.map((v) => [v, variantLabel(v)]), pl?.default_variant);
+  const clips = manifest.clips.filter((c) => c.player_id === p);
+  fillSelect($(`${id}-clip`), clips.map((c) => [c.file, `${c.category_ja || c.category || ''}  ${c.clip_id.replace(/^.*_(s\d+_)/, '$1')}`]), keepClip);
+}
+async function applySlot(id) {
+  const s = slots[id];
+  const p = $(`${id}-player`).value;
+  try {
+    msg(p ? '読み込み中…' : '');
+    await Promise.all([s.setAvatar(p || null, p ? $(`${id}-variant`).value : null),
+      s.setClip(p ? $(`${id}-clip`).value : null)]);
+    layout();
+    msg('');
+  } catch (e) { console.error(e); msg(`読み込みに失敗しました:\n${e.message}`); }
+}
+function layout() {
+  const ms = [slots.a.motion, slots.b.motion].filter(Boolean);
+  state.tMin = ms.length ? Math.min(...ms.map((m) => -m.impact_frame / m.fps)) : 0;
+  state.tMax = ms.length ? Math.max(...ms.map((m) => (m.n_frames - 1 - m.impact_frame) / m.fps)) : 0;
+  state.t = Math.max(state.tMin, Math.min(state.tMax, state.t));
+  const m = slots.a.motion;
+  if (m) $('info').textContent = `${m.clip_id}\n${m.n_frames} フレーム / ${m.fps} fps / インパクト ${m.impact_frame}`
+    + (slots.a.skel ? `\n体型: ${slots.a.skel.betas_variant}  splats: ${slots.a.skel.n_splats.toLocaleString()}` : '');
+  setCam(state.cam);
+}
+/** yaw that turns the clip's impact facing to +Z (A / B then face the same way) */
+function alignYaw(m) {
+  const f = facing(m);
+  return $('align').checked ? Math.atan2(-f.x, f.z) : 0;
+}
+function facing(m) {
+  const J = m.joints24[m.impact_frame];
+  const x = new THREE.Vector3(J[1][0] - J[2][0], 0, J[1][2] - J[2][2]);
+  return new THREE.Vector3().crossVectors(x, new THREE.Vector3(0, 1, 0)).normalize();
+}
+function setCam(name) {
+  state.cam = name;
+  document.querySelectorAll('#cams button').forEach((b) => b.classList.toggle('active', b.dataset.cam === name));
+  const m = slots.a.motion || slots.b.motion;
+  if (!m) return;
+  for (const s of [slots.a, slots.b]) s.group.rotation.y = s.motion ? alignYaw(s.motion) : 0;
+  const up = new THREE.Vector3(0, 1, 0);
+  const f = $('align').checked ? new THREE.Vector3(0, 0, 1) : facing(m), side = new THREE.Vector3().crossVectors(up, f);
+  const two = !!(slots.a.motion && slots.b.motion), d = two ? 4.6 : 3.4;
+  const dir = { front: f.clone(), back: f.clone().negate(), side: side.clone(), top: f.clone(),
+    threeq: f.clone().multiplyScalar(0.8).add(side.clone().multiplyScalar(0.6)) }[name].normalize();
+  // A / B side by side along the camera's horizontal right vector, so they never hide each other
+  const right = new THREE.Vector3().crossVectors(up, dir).normalize();
+  slots.a.group.position.copy(right).multiplyScalar(two ? -SIDE_X : 0);
+  slots.b.group.position.copy(right).multiplyScalar(two ? SIDE_X : 0);
+  const tgt = new THREE.Vector3(0, 1.0, 0);
+  if (name === 'top') camera.position.copy(tgt).addScaledVector(dir, 0.3).setY(6.5);  // nearly overhead
+  else camera.position.copy(tgt).addScaledVector(dir, d).setY(1.45);
+  controls.target.copy(tgt);
+  controls.update();
+}
+
+async function init() {
+  manifest = await fetchJSON(MANIFEST);
+  const players = Object.entries(manifest.players).map(([k, v]) => [k, v.display_name || k]);
+  if (!players.length) throw new Error('manifest に選手がありません');
+  // ?a=<player>&av=<betas>&ac=<clip_id part>  (same for b / bv / bc)
+  fillSelect($('a-player'), players, params.get('a') || players[0][0]);
+  fillSelect($('b-player'), players, params.get('b') || '', '（なし）');
+  for (const id of ['a', 'b']) {
+    refreshSlotSelects(id);
+    const v = params.get(`${id}v`), c = params.get(`${id}c`);
+    if (v && [...$(`${id}-variant`).options].some((o) => o.value === v)) $(`${id}-variant`).value = v;
+    const opt = c && [...$(`${id}-clip`).options].find((o) => o.value.includes(c));
+    if (opt) $(`${id}-clip`).value = opt.value;
+  }
+  for (const id of ['a', 'b']) {
+    $(`${id}-player`).onchange = () => { refreshSlotSelects(id); applySlot(id); };
+    $(`${id}-variant`).onchange = () => applySlot(id);
+    $(`${id}-clip`).onchange = () => applySlot(id);
+  }
+  document.querySelectorAll('#cams button').forEach((b) => b.onclick = () => setCam(b.dataset.cam));
+  document.querySelectorAll('#speeds button').forEach((b) => b.onclick = () => {
+    state.speed = +b.dataset.s;
+    document.querySelectorAll('#speeds button').forEach((x) => x.classList.toggle('active', x === b));
+  });
+  $('align').onchange = () => setCam(state.cam);
+  $('show-trail').onchange = () => { slots.a.lastPose = null; slots.b.lastPose = null; };
+  $('show-grid').onchange = () => { grid.visible = floor.visible = $('show-grid').checked; };
+  $('play').onclick = () => { state.playing = !state.playing; $('play').textContent = state.playing ? '⏸' : '▶'; };
+  $('impact').onclick = () => { state.t = 0; state.playing = false; $('play').textContent = '▶'; };
+  $('scrub').oninput = () => {
+    state.playing = false; $('play').textContent = '▶';
+    state.t = state.tMin + ($('scrub').value / 1000) * (state.tMax - state.tMin);
+  };
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space') { e.preventDefault(); $('play').click(); }
+    if (e.code === 'ArrowRight' || e.code === 'ArrowLeft') {
+      state.playing = false; $('play').textContent = '▶';
+      const fps = (slots.a.motion || slots.b.motion)?.fps || 25;
+      state.t += (e.code === 'ArrowRight' ? 1 : -1) / fps;
+    }
+  });
+  await applySlot('a');
+  if ($('b-player').value) await applySlot('b');
+  if (params.get('selftest')) await selftest();
+}
+
+// ---------------------------------------------------------------- self test (JS FK + data layout vs LHM++)
+async function selftest() {
+  // the reference (LHM++'s own posing of one frame) exists for the LHM++ betas ("pred") only
+  const s = slots.a, player = $('a-player').value;
+  if ($('a-variant').value !== 'pred' && [...$('a-variant').options].some((o) => o.value === 'pred')) {
+    $('a-variant').value = 'pred';
+    await applySlot('a');
+  }
+  const dir = rel(`${player}/${$('a-variant').value}/`);
+  const chk = await fetchJSON(dir + 'check.json').catch(() => null);
+  if (!chk || !s.skinning) {
+    window.__selftest = { skipped: !chk ? `no check.json in ${player}/${$('a-variant').value}` : 'avatar not loaded' };
+    console.warn('[selftest] skipped:', window.__selftest.skipped);
+    return;
+  }
+  const buf = await fetchBuf(dir + 'avatar.ply');
+  const head = new TextDecoder().decode(new Uint8Array(buf, 0, Math.min(buf.byteLength, 2000)));
+  const off = head.indexOf('end_header\n') + 11, nProp = (head.match(/property float/g) || []).length;
+  const f32 = new Float32Array(buf.slice(off));
+  const skin = s.skinning.skinData;
+  const root = chk.pose[0], body = chk.pose.slice(1, 22).flat();
+  const J0 = s.skel.rest_joints[0];
+  computeBones(s.skel, root, body, [J0[0] + chk.trans[0], J0[1] + chk.trans[1], J0[2] + chk.trans[2]], s.G, s.bones);
+  let sum = 0, max = 0;
+  const v = new THREE.Vector3(), acc = new THREE.Vector3(), tmp = new THREE.Vector3();
+  chk.idx.forEach((i, k) => {
+    v.set(f32[i * nProp], f32[i * nProp + 1], f32[i * nProp + 2]);
+    acc.set(0, 0, 0);
+    for (let b = 0; b < 4; b++) {
+      const d = skin[i * 4 + b], w = (d & 0xff) / 255, j = d >> 8;
+      if (w > 0) acc.add(tmp.copy(v).applyMatrix4(s.bones[j]).multiplyScalar(w));
+    }
+    const e = acc.distanceTo(tmp.fromArray(chk.posed[k])) * 1000;
+    sum += e; max = Math.max(max, e);
+  });
+  const res = { n: chk.idx.length, mean_mm: +(sum / chk.idx.length).toFixed(2), max_mm: +max.toFixed(2) };
+  console.log('[selftest] JS FK + skin.bin + PLY vs LHM++ posed points:', JSON.stringify(res));
+  window.__selftest = res;
+}
+
+// ---------------------------------------------------------------- loop
+const clock = new THREE.Clock();
+let fpsAcc = 0, fpsN = 0, fpsShown = 0;
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.1);
+  fpsAcc += dt; fpsN++;
+  if (fpsAcc > 0.5) { fpsShown = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; }
+  if (slots.a.motion || slots.b.motion) {
+    if (state.playing) {
+      state.t += dt * state.speed;
+      if (state.t > state.tMax) state.t = state.tMin;
+    }
+    state.t = Math.max(state.tMin, Math.min(state.tMax, state.t));
+    let fA = 0;
+    for (const s of [slots.a, slots.b]) if (s.motion) { const f = s.frameAt(state.t); s.pose(f); if (s === slots.a) fA = f; }
+    else s.pose(0);
+    if (!$('scrub').matches(':active')) $('scrub').value = Math.round(1000 * (state.t - state.tMin) / Math.max(1e-6, state.tMax - state.tMin));
+    $('tlabel').textContent = `${state.t >= 0 ? '+' : ''}${(state.t * 1000).toFixed(0)} ms  f${fA.toFixed(1)}`;
+    if ($('follow').checked) {
+      const c = new THREE.Vector3();
+      let n = 0;
+      for (const s of [slots.a, slots.b]) if (s.motion) {
+        const fx = s.frameAt(state.t), f0 = Math.floor(fx), f1 = Math.min(f0 + 1, s.motion.n_frames - 1);
+        const p = lerp3(s.motion.pelvis[f0], s.motion.pelvis[f1], fx - f0);  // same interpolation as pose()
+        c.add(s.group.localToWorld(new THREE.Vector3(p[0], 0, p[2]))); n++;
+      }
+      if (n) {
+        const d = c.divideScalar(n).setY(1.0).sub(controls.target);
+        controls.target.add(d); camera.position.add(d);
+      }
+    }
+  }
+  $('hud').innerHTML = `<b>${fpsShown.toFixed(0)}</b> fps · ${MODE === SplatSkinningMode.LINEAR_BLEND ? 'LBS' : 'DQ'}`;
+  controls.update();
+  renderer.render(scene, camera);
+});
+
+init().catch((e) => { console.error(e); msg(`起動に失敗しました:\n${e.message}\n\nmanifest: ${MANIFEST}`); });
+</script>
+</body>
+</html>

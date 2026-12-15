@@ -229,7 +229,7 @@ badminton-analysis/
 ├── docs/
 │   ├── public_datasets_inventory.md           # 公開データセット棚卸し（ShuttleSet / TrackNet 等）
 │   ├── roadmap.md                             # プロジェクト全体ロードマップ
-│   ├── gaussian_avatar_lhmpp_guide.md         # 3DGSアバター（LHM++ × GVHMR × Spark）調査ガイド（手順1〜4は検証済み）
+│   ├── gaussian_avatar_lhmpp_guide.md         # 3DGSアバター（LHM++ × GVHMR × Spark）調査ガイド（手順1〜6は検証済み）
 │   └── schema/
 │       └── shuttleset_3d_schema.json          # ShuttleSet-3D JSON Schema
 ├── players/
@@ -252,7 +252,9 @@ badminton-analysis/
 │   │   ├── README.md                          # 手順と Colab 環境の注意点
 │   │   ├── select_avatar_frames.py            # Stage-4 検出から入力フレーム（4方向・静止・鮮明）を自動選定
 │   │   ├── gvhmr_to_lhmpp_motion.py           # GVHMR incam → LHM++ 動きフォルダ（SMPL-X JSON・マスク・bbox）
-│   │   └── colab/                             # setup / 重み取得 / 人物切り抜き / 生成・比較動画スクリプト
+│   │   ├── build_avatar_bundle.py             # スキン可能コア → ブラウザ用 PLY・スキン・骨格（体型 betas を差し替え可）
+│   │   ├── export_avatar_motion.py            # GVHMR 世界座標 SMPL-X → ビューア用動き JSON（Form Studio と同じ配置）
+│   │   └── colab/                             # setup / 重み取得 / 人物切り抜き / 生成・比較動画 / スキン書き出し
 │   ├── corpus/
 │   │   ├── bilibili_audio_whisper.py          # Bilibili 音声取得（playurl + Range）・mlx-whisper 文字起こし
 │   │   ├── extract_structured_insights.py     # 字幕・論文要旨からの構造化知見抽出 CLI
@@ -297,5 +299,7 @@ badminton-analysis/
     ├── physics/
     │   └── shuttle_aerodynamics.py            # 3D シャトル空力物理・逆軌道ソルバ
     └── viewer/
-        └── index.html                         # Three.js / WebGL 3D リプレイビューワ（SMPL-24 骨格対応）
+        ├── index.html                         # Three.js / WebGL 3D リプレイビューワ（SMPL-24 骨格対応）
+        ├── form_studio.html                   # 3D Form Studio（GVHMR 骨格の 360° 比較）
+        └── avatar_studio.html                 # 3DGS アバター再生（Three.js 0.180 + Spark 2.4 スキニング、データは work/）
 ```

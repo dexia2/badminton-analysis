@@ -74,10 +74,15 @@ def main(argv: list[str] | None = None) -> int:
             subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", f"{start:.3f}", "-i", str(args.video),
                             "-t", f"{end - start:.3f}", "-an", "-c:v", "libx264", "-crf", "18", "-preset", "veryfast",
                             "-pix_fmt", "yuv420p", str(clip_dir / f"{c['clip_id']}.mp4")], check=True)
-        c.update({"start_sec": round(start, 3), "end_sec": round(end, 3),
-                  "impact_offset_sec": round(c["impact_sec"] - start, 3),
-                  "main_view": {"fraction_in_original_window": round(float(ok_arr.mean()), 3),
-                                "trimmed": trimmed, "duration_sec": round(end - start, 3)}})
+        if trimmed:
+            # the new clip starts exactly at source frame f0 + a, so the impact is k - a frames in
+            c.update({"start_sec": round(start, 3), "end_sec": round(end, 3),
+                      "impact_offset_sec": round((k - a) / fps, 4), "impact_frame_in_clip": k - a})
+        # untrimmed clips keep their own start / impact offset: re-deriving them from the rounded
+        # frame index shifted the impact by one frame in 12 of 35 clips (fix with
+        # verify_clip_impact_frames.py, which image-matches the Stage-4 impact frame)
+        c["main_view"] = {"fraction_in_original_window": round(float(ok_arr.mean()), 3),
+                          "trimmed": trimmed, "duration_sec": round(end - start, 3)}
         kept.append(c)
     cap.release()
     man["clips"] = kept

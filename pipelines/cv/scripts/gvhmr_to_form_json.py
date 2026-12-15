@@ -758,6 +758,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             imp_frame = (
                 seq["impact_frame"]
                 if seq["impact_frame"] is not None
+                else int(entry["impact_frame_in_clip"])  # image-matched (verify_clip_impact_frames.py)
+                if entry.get("impact_frame_in_clip") is not None
                 else int(round(imp_offset * fps))
             )
             clips.append(
