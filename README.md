@@ -229,6 +229,7 @@ badminton-analysis/
 ├── docs/
 │   ├── public_datasets_inventory.md           # 公開データセット棚卸し（ShuttleSet / TrackNet 等）
 │   ├── roadmap.md                             # プロジェクト全体ロードマップ
+│   ├── gaussian_avatar_lhmpp_guide.md         # 3DGSアバター（LHM++ × GVHMR × Spark）調査ガイド（未検証）
 │   └── schema/
 │       └── shuttleset_3d_schema.json          # ShuttleSet-3D JSON Schema
 ├── players/
