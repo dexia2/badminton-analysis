@@ -7,7 +7,7 @@
 ```bash
 git clone https://github.com/dexia2/badminton-analysis.git
 cd badminton-analysis
-python3 scripts/run_e2e_smoke.py      # 標準ライブラリだけで 9/9 PASS になること
+python3 scripts/run_e2e_smoke.py      # 標準ライブラリだけで 11/11 PASS になること
 ```
 
 ## 2. 作業ファイル（`work/`）を戻す
