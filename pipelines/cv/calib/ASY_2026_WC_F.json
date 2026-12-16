@@ -99,7 +99,7 @@
   "notes": "points: manual landmarks on the main-camera frame at 643.5 s (zoomed crops), refined with court lines. torso_lab_ref: OpenCV 8-bit Lab, mean of two YOLOv8-Pose torso medians (13 frames each) taken at the reference time and at a rally in the other half of the match, players picked by feet inside the court. Kit colours read from the video (An white, Yamaguchi blue).",
   "calib_reference": {
     "video": "raw_videos/ASY_2026_WC_F.mp4",
-    "time_sec": 643.5,
-    "frame": 19305
+    "time_sec": 643.48,
+    "frame": 16087
   }
 }
