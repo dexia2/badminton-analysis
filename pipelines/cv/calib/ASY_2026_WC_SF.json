@@ -1,0 +1,105 @@
+{
+  "match_id": "ASY_2026_WC_SF",
+  "reference": "raw_videos/ASY_2026_WC_SF.mp4 at 851.25 s (main back camera)",
+  "image_size": [
+    1920,
+    1080
+  ],
+  "source_dataset": "custom_an_seyoung",
+  "era_tags": [
+    "an_seyoung_prime_2023_plus",
+    "modern_bwf_2023_plus",
+    "post_115cm_service_rule",
+    "fhd_1080p_broadcast",
+    "fps_25_or_30",
+    "bwf_standard_high_back_cam"
+  ],
+  "players": [
+    {
+      "player_id": "an_seyoung",
+      "jersey": "navy",
+      "torso_lab_ref": [
+        44.5,
+        123.0,
+        121.9
+      ],
+      "handedness": "right",
+      "height_m": 1.7
+    },
+    {
+      "player_id": "wang_zhiyi",
+      "jersey": "red",
+      "torso_lab_ref": [
+        80.3,
+        149.8,
+        141.8
+      ],
+      "handedness": "right",
+      "height_m": null
+    }
+  ],
+  "points": [
+    {
+      "name": "doubles_far_left",
+      "uv": [
+        623,
+        457
+      ]
+    },
+    {
+      "name": "doubles_far_right",
+      "uv": [
+        1304,
+        457
+      ]
+    },
+    {
+      "name": "doubles_near_left",
+      "uv": [
+        351,
+        981
+      ]
+    },
+    {
+      "name": "doubles_near_right",
+      "uv": [
+        1570,
+        981
+      ]
+    },
+    {
+      "name": "post_top_left",
+      "uv": [
+        526,
+        431
+      ]
+    },
+    {
+      "name": "post_top_right",
+      "uv": [
+        1400,
+        431
+      ]
+    },
+    {
+      "name": "post_base_left",
+      "uv": [
+        524,
+        636
+      ]
+    },
+    {
+      "name": "post_base_right",
+      "uv": [
+        1399,
+        636
+      ]
+    }
+  ],
+  "notes": "points: manual landmarks on the main-camera frame at 851.25 s (zoomed crops), refined with court lines. torso_lab_ref: OpenCV 8-bit Lab, mean of two YOLOv8-Pose torso medians (13 frames each) taken at the reference time and at a rally in the other half of the match, players picked by feet inside the court. Kit colours read from the video (An navy, Wang Zhi Yi red).",
+  "calib_reference": {
+    "video": "raw_videos/ASY_2026_WC_SF.mp4",
+    "time_sec": 851.25,
+    "frame": 25538
+  }
+}
