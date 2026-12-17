@@ -227,6 +227,7 @@ python3 scripts/serve_viewer.py                         # 127.0.0.1:8778（Range
 - 長い MP4 を途中から読み込めるよう、HTTP `Range`（206）に対応しています。
 - タグ・★評価・メモ・手動クリップは `work/clip_studio/annotations.json` だけに保存します。同じオリジンからの JSON しか受け付けず、`work/clip_studio/` の外には書き込みません。
 - API が使えない環境（`http.server` など）では、ブラウザ内に保存します。エクスポート／インポートで受け渡してください。
+- `--work DIR` を付けると、`/work/...`（試合動画・Stage 4 の出力・クリップ索引）を `DIR` から読み、注釈も `DIR/clip_studio/` に保存します。作業データをファイルサーバーに置き、SMB 共有をマウントして使うときの形です（例：`python3 scripts/serve_viewer.py --work /Volumes/badminton/work`）。共有がマウントされていなければ起動時に止まります。
 
 **コレクションは「重なりなし・漏れなし」（MECE）です。**
 
