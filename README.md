@@ -228,6 +228,7 @@ python3 scripts/serve_viewer.py                         # 127.0.0.1:8778（Range
 - タグ・★評価・メモ・手動クリップは `work/clip_studio/annotations.json` だけに保存します。同じオリジンからの JSON しか受け付けず、`work/clip_studio/` の外には書き込みません。
 - API が使えない環境（`http.server` など）では、ブラウザ内に保存します。エクスポート／インポートで受け渡してください。
 - `--work DIR` を付けると、`/work/...`（試合動画・Stage 4 の出力・クリップ索引）を `DIR` から読み、注釈も `DIR/clip_studio/` に保存します。作業データをファイルサーバーに置き、SMB 共有をマウントして使うときの形です（例：`python3 scripts/serve_viewer.py --work /Volumes/badminton/work`）。共有がマウントされていなければ起動時に止まります。
+- `scripts/clip_studio.sh` は、共有のマウント（未接続なら `CLIP_STUDIO_SMB` をマウント。パスワードはキーチェーン）→ ビューアの起動 → ページを開く、までを 1 回で行います。`stop`・`status` もあります。共有の URL などは git に入れない `.clip_studio.env`（リポジトリ直下）に書きます。
 
 **コレクションは「重なりなし・漏れなし」（MECE）です。**
 
