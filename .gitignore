@@ -12,3 +12,4 @@ __pycache__/
 .venv/
 .DS_Store
 work_pilot/
+.clip_studio.env

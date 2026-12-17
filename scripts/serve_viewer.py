@@ -7,6 +7,9 @@ Serves the repository root on a loopback address only (default 127.0.0.1:8778).
   (``206 Partial Content`` / ``416``), so long match MP4s can be seeked and
   jumped through quickly.  Dot-paths (``.git``, ``.venv`` ...) and anything that
   resolves outside the repo (``..``, symlinks) are refused.
+* ``--work DIR`` serves ``/work/...`` from DIR instead of ``<repo>/work`` (e.g. a file-server
+  share mounted at ``/Volumes/badminton/work``), so the match videos and Stage 4 outputs need
+  not be on the Mac. Annotations then live in ``DIR/clip_studio/``.
 * ``GET  /api/annotations`` -> ``work/clip_studio/annotations.json`` (or an empty document)
 * ``POST /api/annotations`` <- JSON body, validated, written atomically.
   This is the only write the server ever does, and the target must live under
@@ -17,6 +20,7 @@ Usage::
 
     python3 scripts/serve_viewer.py                 # http://127.0.0.1:8778/sim/viewer/clip_studio.html
     python3 scripts/serve_viewer.py --port 8790
+    python3 scripts/serve_viewer.py --work /Volumes/badminton/work   # data on a mounted SMB share
     python3 scripts/serve_viewer.py --self-test
 """
 from __future__ import annotations
@@ -135,9 +139,9 @@ def validate_annotations(doc) -> tuple[dict | None, str | None]:
     return out, None
 
 
-def safe_annotations_path(path: Path, root: Path) -> Path:
+def safe_annotations_path(path: Path, root: Path, work: Path | None = None) -> Path:
     p = (path if path.is_absolute() else root / path).resolve()
-    allowed = (root / "work" / "clip_studio").resolve()
+    allowed = ((work or root / "work") / "clip_studio").resolve()
     if allowed not in p.parents:
         raise ValueError(f"annotations file must be inside {allowed}: {p}")
     return p
@@ -193,6 +197,9 @@ class ViewerHandler(SimpleHTTPRequestHandler):
         if ".." in raw_parts or any(p.startswith(".") for p in parts):
             return ""
         root = Path(self.directory).resolve()
+        work = getattr(self.server, "work", None)
+        if work is not None and parts and parts[0] == "work":  # /work/... from the --work directory
+            root, parts = work, parts[1:]
         target = root.joinpath(*parts) if parts else root
         try:
             resolved = target.resolve()
@@ -340,12 +347,17 @@ class ViewerHandler(SimpleHTTPRequestHandler):
 class ViewerServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, addr, root: Path, annotations: Path, quiet=False):
+    def __init__(self, addr, root: Path, annotations: Path, quiet=False, work: Path | None = None):
         host = addr[0]
         if not ipaddress.ip_address(host).is_loopback:
             raise ValueError(f"refusing to bind a non-loopback address: {host}")
         self.root = root.resolve()
-        self.annotations = safe_annotations_path(annotations, self.root)
+        self.work = None
+        if work is not None:
+            if not work.is_dir():
+                raise ValueError(f"--work directory not found (is the share mounted?): {work}")
+            self.work = work.resolve()
+        self.annotations = safe_annotations_path(annotations, self.root, self.work)
         self.quiet = quiet
         self._lock = threading.Lock()
         handler = lambda *a, **k: ViewerHandler(*a, directory=str(self.root), **k)  # noqa: E731
@@ -364,7 +376,7 @@ class ViewerServer(ThreadingHTTPServer):
 
     def write_annotations(self, doc: dict) -> dict:
         doc["updated_at"] = now_iso()
-        target = safe_annotations_path(self.annotations, self.root)  # re-check at write time
+        target = safe_annotations_path(self.annotations, self.root, self.work)  # re-check at write time
         with self._lock:
             target.parent.mkdir(parents=True, exist_ok=True)
             if target.is_file():
@@ -385,8 +397,12 @@ def parse_args(argv=None):
     ap.add_argument("--host", default="127.0.0.1", help="loopback address to bind (default 127.0.0.1)")
     ap.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"port (default {DEFAULT_PORT})")
     ap.add_argument("--root", default=str(REPO_ROOT), help="directory to serve (default: repo root)")
-    ap.add_argument("--annotations", default="work/clip_studio/annotations.json",
-                    help="annotations file (must be under <root>/work/clip_studio/)")
+    ap.add_argument("--work", default=None,
+                    help="serve /work/... from this directory instead of <root>/work "
+                         "(e.g. /Volumes/badminton/work, a mounted SMB share)")
+    ap.add_argument("--annotations", default=None,
+                    help="annotations file (must be under <work>/clip_studio/; "
+                         "default <work>/clip_studio/annotations.json)")
     ap.add_argument("--verbose", action="store_true", help="log every request")
     ap.add_argument("--self-test", action="store_true", help="run the built-in tests and exit")
     return ap.parse_args(argv)
@@ -555,6 +571,45 @@ def self_test() -> int:
         finally:
             srv.shutdown()
             srv.server_close()
+        # --work: /work/... and annotations from a separate directory (e.g. a mounted SMB share)
+        ext = base / "share" / "work"
+        (ext / "clip_studio").mkdir(parents=True)
+        (ext / "w.mp4").write_bytes(data[:500])
+        (base / "share" / "secret.txt").write_text("share-outside")
+        try:
+            ViewerServer(("127.0.0.1", 0), root, root / "work" / "clip_studio" / "a.json", quiet=True, work=ext)
+            results["--work: refuse annotations outside <work>/clip_studio"] = False
+        except ValueError:
+            results["--work: refuse annotations outside <work>/clip_studio"] = True
+        try:
+            ViewerServer(("127.0.0.1", 0), root, ext / "clip_studio" / "a.json", quiet=True, work=base / "missing")
+            results["--work: refuse a missing directory"] = False
+        except ValueError:
+            results["--work: refuse a missing directory"] = True
+        srv2 = ViewerServer(("127.0.0.1", 0), root, ext / "clip_studio" / "annotations.json", quiet=True, work=ext)
+        port = srv2.server_address[1]
+        threading.Thread(target=srv2.serve_forever, daemon=True).start()
+        try:
+            s, h, b = req("GET", "/work/w.mp4", {"Range": "bytes=0-9"})
+            results["--work: /work/ served from the share (Range)"] = s == 206 and b == data[:10]
+            s, _, _ = req("GET", "/work/v.mp4")
+            results["--work: repo work/ not served"] = s == 404
+            s, _, b = req("GET", "/sim/a.html")
+            results["--work: other paths still from the repo"] = s == 200 and b"ok" in b
+            s, _, _ = req("GET", "/work/../secret.txt")
+            s2, _, _ = req("GET", "/work/%2e%2e/secret.txt")
+            results["--work: no escape from the share"] = s >= 400 and s2 >= 400
+            repo_ann = root / "work" / "clip_studio" / "annotations.json"
+            repo_before = repo_ann.read_bytes() if repo_ann.exists() else None
+            body = json.dumps({"clips": {"c1": {"rating": 3}}}).encode()
+            s, _, _ = req("POST", "/api/annotations", {"Content-Type": "application/json"}, body)
+            share_ann = ext / "clip_studio" / "annotations.json"
+            results["--work: annotations written to the share"] = (
+                s == 200 and share_ann.is_file() and '"c1"' in share_ann.read_text(encoding="utf-8")
+                and (repo_ann.read_bytes() if repo_ann.exists() else None) == repo_before)
+        finally:
+            srv2.shutdown()
+            srv2.server_close()
     ok = all(results.values())
     for k, v in results.items():
         print(f"  [{'PASS' if v else 'FAIL'}] {k}")
@@ -567,13 +622,17 @@ def main(argv=None) -> int:
     if args.self_test:
         return self_test()
     root = Path(args.root).resolve()
+    work = Path(args.work).expanduser() if args.work else None
+    ann = Path(args.annotations) if args.annotations else (work or root / "work") / "clip_studio" / "annotations.json"
     try:
-        srv = ViewerServer((args.host, args.port), root, Path(args.annotations), quiet=not args.verbose)
+        srv = ViewerServer((args.host, args.port), root, ann, quiet=not args.verbose, work=work)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     host = f"[{args.host}]" if ":" in args.host else args.host
     print(f"serving {root} on http://{host}:{srv.server_address[1]}/  (annotations -> {srv.annotations})")
+    if srv.work:
+        print(f"  /work/ -> {srv.work}")
     print(f"  Clip Studio:   http://{host}:{srv.server_address[1]}/sim/viewer/clip_studio.html")
     print(f"  Avatar Studio: http://{host}:{srv.server_address[1]}/sim/viewer/avatar_studio.html")
     try:
