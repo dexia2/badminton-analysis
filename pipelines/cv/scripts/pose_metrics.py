@@ -34,6 +34,16 @@ from scipy.signal import medfilt
 
 L_SH, R_SH, L_HIP, R_HIP, L_ANK, R_ANK = 5, 6, 11, 12, 15, 16
 KP_MIN_CONF = 0.3
+# Keypoints that lift to a hip outside these bounds belong to someone else (line judge, coach)
+# or are a bad detection: the hitter's body metrics are left unknown for that frame.
+HIP_Z_RANGE_M = (0.2, 1.6)
+MAX_HIP_TO_TRACK_X_M = 1.0   # hip vs the player's tracked court x
+
+
+def plausible_hip(hip: np.ndarray | None, track_x: float | None = None) -> bool:
+    if hip is None or not (HIP_Z_RANGE_M[0] <= float(hip[2]) <= HIP_Z_RANGE_M[1]):
+        return False
+    return track_x is None or np.isnan(track_x) or abs(float(hip[0]) - track_x) <= MAX_HIP_TO_TRACK_X_M
 
 
 def ground_y_series(court_xy: np.ndarray, window: int = 11) -> np.ndarray:
@@ -74,7 +84,7 @@ def hip_height_series(cam: Any, kps: np.ndarray, y_ground: np.ndarray) -> np.nda
         if np.isnan(y_ground[f]) or np.isnan(kps[f]).any():
             continue
         p = body_points_3d(cam, kps[f], float(y_ground[f]))["hip"]
-        if p is not None:
+        if plausible_hip(p):
             h[f] = p[2]
     return h
 
@@ -168,11 +178,11 @@ def player_metrics(cam: Any, kps: np.ndarray, court_xy: np.ndarray, hit_frame: i
                            "split_step_offset_ms": None, "hip_height_m": None}
     if 0 <= hit_frame < len(kps) and not np.isnan(yg[hit_frame]) and not np.isnan(kps[hit_frame]).any():
         pts = body_points_3d(cam, kps[hit_frame], float(yg[hit_frame]))
-        if pts["hip"] is not None:
+        if plausible_hip(pts["hip"], float(court_xy[hit_frame][0])):
             out["com_pos_3d"] = [round(float(v), 3) for v in pts["hip"]]
             out["hip_height_m"] = round(float(pts["hip"][2]), 3)
-        out["balance_score"] = balance_score(pts)
-        out["is_jump_stroke"] = is_jump(cam, kps, court_xy, hit_frame)
+            out["balance_score"] = balance_score(pts)
+            out["is_jump_stroke"] = is_jump(cam, kps, court_xy, hit_frame)
     if opp_hit_frame is not None:
         out["split_step_offset_ms"] = split_step_offset_ms(hip_height_series(cam, kps, yg), opp_hit_frame, fps)
     return out
@@ -188,11 +198,12 @@ def self_test() -> int:
     fps, n = 25.0, 60
     x0, y0 = 0.3, -3.0
 
-    def kp_frame(hip_z: float, ank_z: float, lean_x: float = 0.0, feet_dx: float = 0.15) -> np.ndarray:
+    def kp_frame(hip_z: float, ank_z: float, lean_x: float = 0.0, feet_dx: float = 0.15,
+                 xc: float = x0) -> np.ndarray:
         kp = np.zeros((17, 3))
-        pts = {L_HIP: (x0 - 0.12, hip_z), R_HIP: (x0 + 0.12, hip_z),
-               L_SH: (x0 - 0.2 + lean_x, hip_z + 0.5), R_SH: (x0 + 0.2 + lean_x, hip_z + 0.5),
-               L_ANK: (x0 - feet_dx, ank_z), R_ANK: (x0 + feet_dx, ank_z)}
+        pts = {L_HIP: (xc - 0.12, hip_z), R_HIP: (xc + 0.12, hip_z),
+               L_SH: (xc - 0.2 + lean_x, hip_z + 0.5), R_SH: (xc + 0.2 + lean_x, hip_z + 0.5),
+               L_ANK: (xc - feet_dx, ank_z), R_ANK: (xc + feet_dx, ank_z)}
         for k, (x, z) in pts.items():
             kp[k, :2] = cam.project(np.array([[x, y0, z]]))[0]
             kp[k, 2] = 0.9
@@ -220,6 +231,14 @@ def self_test() -> int:
     ok &= j_jump is True and j_ground is False
     hip_z = body_points_3d(cam, kps[5], y0)["hip"][2]
     ok &= abs(hip_z - 0.95) < 0.02
+    # keypoints of someone sitting off court (hip lifts below the floor, 4.5 m to the side)
+    other = kps.copy()
+    other[30] = kp_frame(-0.8, -1.5, xc=4.8)
+    pm_other = player_metrics(cam, other, xy, 30, None, fps)
+    pm_self = player_metrics(cam, kps, xy, 30, None, fps)
+    ok &= pm_other["com_pos_3d"] is None and pm_other["balance_score"] is None
+    ok &= pm_self["com_pos_3d"] is not None
+    print(f"off-court keypoints -> com={pm_other['com_pos_3d']} | own keypoints -> com={pm_self['com_pos_3d']}")
     print(f"split_step_offset_ms={off} (designed landing: frame 27 = +80 ms after the opponent hit at frame 25)")
     print(f"balance stable={b_stable} lean={b_lean} | jump@47={j_jump} ground@10={j_ground} | hip_z={hip_z:.3f}")
     print("SELF-TEST PASSED" if ok else "SELF-TEST FAILED")

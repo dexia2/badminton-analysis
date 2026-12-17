@@ -1,0 +1,104 @@
+{
+  "match_id": "WSX-2014-AU-SF",
+  "reference": "raw_videos/WSX-2014-AU-SF.mp4 at 2116.07 s (main back camera)",
+  "image_size": [
+    1280,
+    720
+  ],
+  "source_dataset": "custom_wang_shixian",
+  "era_tags": [
+    "wang_shixian_career_2010_2016",
+    "pre_115cm_service_rule",
+    "hd_720p_broadcast",
+    "fps_25_or_30",
+    "bwf_standard_high_back_cam"
+  ],
+  "players": [
+    {
+      "player_id": "wang_shixian",
+      "jersey": "orange",
+      "torso_lab_ref": [
+        94.7,
+        170.2,
+        164.7
+      ],
+      "handedness": "right",
+      "height_m": 1.68
+    },
+    {
+      "player_id": "saina_nehwal",
+      "jersey": "purple",
+      "torso_lab_ref": [
+        54.7,
+        144.6,
+        116.5
+      ],
+      "handedness": "right",
+      "height_m": 1.65
+    }
+  ],
+  "points": [
+    {
+      "name": "doubles_far_left",
+      "uv": [
+        400,
+        291
+      ]
+    },
+    {
+      "name": "doubles_far_right",
+      "uv": [
+        873,
+        291
+      ]
+    },
+    {
+      "name": "doubles_near_left",
+      "uv": [
+        283,
+        661
+      ]
+    },
+    {
+      "name": "doubles_near_right",
+      "uv": [
+        999,
+        660
+      ]
+    },
+    {
+      "name": "post_top_left",
+      "uv": [
+        350,
+        297
+      ]
+    },
+    {
+      "name": "post_top_right",
+      "uv": [
+        929,
+        297
+      ]
+    },
+    {
+      "name": "post_base_left",
+      "uv": [
+        352,
+        436
+      ]
+    },
+    {
+      "name": "post_base_right",
+      "uv": [
+        927,
+        436
+      ]
+    }
+  ],
+  "notes": "points: manual landmarks on the main-camera frame at 2116.07 s (zoomed crops), refined with court lines. torso_lab_ref: OpenCV 8-bit Lab, mean of two YOLOv8-Pose torso medians (13 frames each) taken at the reference time and at a rally in the other half of the match, players picked by feet inside the court. Kit colours read from the video (Wang orange, Nehwal purple).",
+  "calib_reference": {
+    "video": "raw_videos/WSX-2014-AU-SF.mp4",
+    "time_sec": 2116.07,
+    "frame": 52902
+  }
+}

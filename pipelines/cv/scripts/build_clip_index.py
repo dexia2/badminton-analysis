@@ -120,7 +120,8 @@ RALLY_FACETS = {
 # Racket hand (court x grows to the image right; the near player faces away from the camera).
 HANDEDNESS = {"lin_dan": "left", "lee_chong_wei": "right", "chen_long": "right", "viktor_axelsen": "right",
               "wang_shixian": "right", "li_xuerui": "right",
-              "an_seyoung": "right", "he_bingjiao": "left"}
+              "an_seyoung": "right", "he_bingjiao": "left", "nozomi_okuhara": "right", "akane_yamaguchi": "right",
+              "saina_nehwal": "right", "wang_zhiyi": "right", "tai_tzu_ying": "right"}
 # Add a player to HANDEDNESS and PLAYER_LABELS when a video with them is ingested.
 SIDE_MARGIN_M = 0.25      # contact this far to one side of the body counts as fore / back side
 COURSE_STRAIGHT_M = 0.9   # lateral travel below this -> straight
@@ -176,7 +177,8 @@ def shot_facets(rec: dict, m: dict, ctx: dict, incoming_group: str | None) -> di
 PLAYER_LABELS = {
     "lin_dan": "林丹", "lee_chong_wei": "李宗偉", "chen_long": "諶龍", "viktor_axelsen": "アクセルセン",
     "wang_shixian": "王適嫻", "li_xuerui": "李雪芮",
-    "an_seyoung": "安洗瑩", "he_bingjiao": "何冰嬌",
+    "an_seyoung": "安洗瑩", "he_bingjiao": "何冰嬌", "nozomi_okuhara": "奥原希望", "akane_yamaguchi": "山口茜",
+    "saina_nehwal": "サイナ・ネワール", "wang_zhiyi": "王祉怡", "tai_tzu_ying": "戴資穎",
 }
 
 

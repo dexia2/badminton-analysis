@@ -876,6 +876,35 @@ def process_rally(job: dict[str, Any]) -> dict[str, Any]:
     return {"records": records, "diagnostics": diagnostics, "replay": replay_rallies}
 
 
+def infer_set_ids(side_seq: list[str], min_run: int = 3) -> list[int]:
+    """set_id from side switches of the near player (valid when the whole match is processed in order).
+
+    A run of fewer than `min_run` rallies with the other near player is not a switch: it is a clip
+    whose players were misidentified (e.g. an intro shot or a no-shuttle clip before the first rally),
+    so it takes the set of the run before it (or after it, at the start of the match).
+    """
+    runs: list[list[Any]] = []  # [near_id, length]
+    for nid in side_seq:
+        if runs and runs[-1][0] == nid:
+            runs[-1][1] += 1
+        else:
+            runs.append([nid, 1])
+    long_ids = [r[0] for r in runs if r[1] >= min_run]
+    if not long_ids:
+        return [1] * len(side_seq)
+    smoothed, prev = [], long_ids[0]  # leading short runs join the first long run
+    for nid, length in runs:
+        if length >= min_run:
+            prev = nid
+        smoothed += [prev] * length
+    set_ids, switches = [], 0
+    for i, nid in enumerate(smoothed):
+        if i and nid != smoothed[i - 1]:
+            switches += 1
+        set_ids.append(min(3, 1 + switches))
+    return set_ids
+
+
 def self_test() -> int:
     """Synthetic round trip: known 3-shot rally -> projected 2D track (+1 px noise) -> plan_hits/fit."""
     rng = np.random.default_rng(7)
@@ -927,6 +956,13 @@ def self_test() -> int:
         ok &= good
         lines.append(f"  {side:4s} frame {h['frame']} (true {hf}) side_ok={h['side'] == side} pos_err={perr:.2f}m "
                      f"speed_err={serr:.1%} reproj={fit['reproj_rmse_px']:.2f}px {'OK' if good else 'FAIL'}")
+    a, b = "a", "b"
+    for seq, want in [([b] + [a] * 5 + [b] * 5 + [a] * 4 + [b] * 4, [1] * 6 + [2] * 5 + [3] * 8),  # intro blip
+                      ([a] * 5 + [b] + [a] * 5 + [b] * 5, [1] * 11 + [2] * 5),  # mid-set misidentified rally
+                      ([a] * 4 + [b] * 4 + [a] * 3 + [b] * 3, [1] * 4 + [2] * 4 + [3] * 6)]:
+        got = infer_set_ids(seq)
+        ok &= got == want
+        lines.append(f"  infer_set_ids {'OK' if got == want else f'FAIL got {got}'}")
     print("\n".join(lines))
     print("SELF-TEST PASSED" if ok else "SELF-TEST FAILED")
     return 0 if ok else 1
@@ -979,12 +1015,7 @@ def main(argv: list[str] | None = None) -> int:
         side_seq.append(near_id)
         rally_inputs.append((clip, tracks, mv, obs, near_id, far_id, margin))
 
-    # set_id from side switches (valid when the whole match is processed in order)
-    set_ids, switches = [], 0
-    for i, nid in enumerate(side_seq):
-        if i and nid != side_seq[i - 1]:
-            switches += 1
-        set_ids.append(min(3, 1 + switches))
+    set_ids = infer_set_ids(side_seq)
 
     jobs = [{"cam": cam, "cfg": cfg, "manifest": manifest, "match_id": match_id, "fps": fps, "out": out,
              "bundle": args.bundle, "overlays": args.overlays, "inputs": inp, "set_id": sid}

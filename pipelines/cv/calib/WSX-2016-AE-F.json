@@ -1,0 +1,104 @@
+{
+  "match_id": "WSX-2016-AE-F",
+  "reference": "raw_videos/WSX-2016-AE-F.mp4 at 2240.16 s (main back camera)",
+  "image_size": [
+    1280,
+    720
+  ],
+  "source_dataset": "custom_wang_shixian",
+  "era_tags": [
+    "wang_shixian_career_2010_2016",
+    "pre_115cm_service_rule",
+    "hd_720p_broadcast",
+    "fps_25_or_30",
+    "bwf_standard_high_back_cam"
+  ],
+  "players": [
+    {
+      "player_id": "wang_shixian",
+      "jersey": "red",
+      "torso_lab_ref": [
+        92.2,
+        168.6,
+        141.6
+      ],
+      "handedness": "right",
+      "height_m": 1.68
+    },
+    {
+      "player_id": "nozomi_okuhara",
+      "jersey": "navy",
+      "torso_lab_ref": [
+        56.8,
+        135.6,
+        106.2
+      ],
+      "handedness": "right",
+      "height_m": 1.56
+    }
+  ],
+  "points": [
+    {
+      "name": "doubles_far_left",
+      "uv": [
+        409,
+        404
+      ]
+    },
+    {
+      "name": "doubles_far_right",
+      "uv": [
+        860,
+        404
+      ]
+    },
+    {
+      "name": "doubles_near_left",
+      "uv": [
+        285,
+        681
+      ]
+    },
+    {
+      "name": "doubles_near_right",
+      "uv": [
+        986,
+        681
+      ]
+    },
+    {
+      "name": "post_top_left",
+      "uv": [
+        358,
+        374
+      ]
+    },
+    {
+      "name": "post_top_right",
+      "uv": [
+        915,
+        374
+      ]
+    },
+    {
+      "name": "post_base_left",
+      "uv": [
+        357,
+        511
+      ]
+    },
+    {
+      "name": "post_base_right",
+      "uv": [
+        916,
+        511
+      ]
+    }
+  ],
+  "notes": "points: manual landmarks on the main-camera frame at 2240.16 s (zoomed crops), refined with court lines. torso_lab_ref: OpenCV 8-bit Lab, mean of two YOLOv8-Pose torso medians (13 frames each) taken at the reference time and at a rally in the other half of the match, players picked by feet inside the court. Kit colours read from the video (Wang red, Okuhara navy).",
+  "calib_reference": {
+    "video": "raw_videos/WSX-2016-AE-F.mp4",
+    "time_sec": 2240.16,
+    "frame": 56004
+  }
+}
