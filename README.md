@@ -134,6 +134,8 @@ python3 pipelines/cv/scripts/rally_segmenter.py --synthetic-test --out /tmp/rall
 
 ```bash
 # 1) 取得 + ffprobe 品質検証（H.264 指定で OpenCV / Colab 互換）
+#    重複フレーム検査つき（要 numpy）: 25fps 放送を 30fps に水増しした動画（6 フレームに 1 回同じ画）は
+#    filter_reasons に repeated_frames(...) が付き不合格。25fps に戻してから 2) へ進む（ARCHITECTURE.md ステージ 1）
 python3 pipelines/cv/scripts/ingest_and_filter.py --catalog pipelines/cv/pilot_ingest_catalog.csv \
   --output-dir work/raw_videos --manifest work/raw_videos/manifest.json --vcodec-prefix avc1
 
@@ -383,6 +385,7 @@ badminton-analysis/
 │   │       ├── reconstruct_3d_from_tracknet.py # Stage 4: 打点 DP + 空力 ODE フィットで ShuttleSet-3D 出力
 │   │       ├── run_stage4_match.py            # Stage 4 試合一括実行（校正→選手→3D→検証→QA）
 │   │       ├── ingest_and_filter.py           # 放送映像取得・解像度/FPS フィルタ
+│   │       ├── repeated_frame_check.py        # 重複フレーム（25p→30p 水増し）検出
 │   │       ├── qa_anomaly_flagger.py          # ラリー異常スコア算出・QA キュー生成
 │   │       ├── rally_segmenter.py             # 固定カメラ判定・ラリー区間自動分割
 │   │       └── validate_shuttleset_3d.py      # ShuttleSet-3D スキーマ検証・QA サマリ

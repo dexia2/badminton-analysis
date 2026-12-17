@@ -269,6 +269,13 @@ def main() -> int:
                 raise RuntimeError(f"exit={rc}: {err or out}")
             return _last_nonempty_line(out) or "self-test passed"
 
+        # 12. Repeated-frame (25p -> 30p padding) detector self-test
+        def check_12() -> str:
+            rc, out, err = _run_cmd([py, "pipelines/cv/scripts/repeated_frame_check.py", "--self-test"])
+            if rc != 0:
+                raise RuntimeError(f"exit={rc}: {err or out}")
+            return _last_nonempty_line(out) or "self-test passed"
+
         checks = [
             (1, "shuttle_aerodynamics.py self-tests", check_1),
             (2, "convert_shuttleset.py --synthetic-test", check_2),
@@ -281,6 +288,7 @@ def main() -> int:
             (9, "JSON/JSONL/Schema/Notebook integrity", check_9),
             (10, "build_clip_index.py --self-test", check_10),
             (11, "serve_viewer.py --self-test (Range/API)", check_11),
+            (12, "repeated_frame_check.py --self-test", check_12),
         ]
 
         for idx, label, fn in checks:

@@ -37,6 +37,8 @@ flowchart TD
 1. **バッチ取り込み & メタデータ検証 (`scripts/ingest_and_filter.py`)**
    - `match_catalog.csv`（`match_id,title,url,query,tournament,date`）を入力とし、`yt-dlp` で対象動画を検索・取得する（`--dry-run` モードでダウンロード前の URL 解決・検証が可能）。
    - `ffprobe` により解像度・FPS・再生時間・コーデックを自動計測し、720p 未満や 25fps 未満など 3D 復元に不適な動画を除外した構造化 JSON マニフェスト（`manifest.json`）を出力する。
+   - **重複フレーム検査 (`scripts/repeated_frame_check.py`)**: 25fps の放送を 30fps で上げ直した動画は 6 フレームに 1 回同じ画が入る。Stage 4 は等間隔のフレームを前提に羽根の軌道を当てはめるため、そのまま処理するとショットが半分ほどに減る（ASY_2024_MAS_F: 4.1 → 25fps に戻して 7.6 ショット/ラリー）。試合中の 30 秒 × 6 か所を小さい灰色画像で読み、動いている場面で前フレームとほぼ同じ画がどの間隔で出るかを調べる（1 本 5 秒ほど）。半数以上の区間で同じ間隔の重複が出たら `repeated_frames(...)` として不合格にする。`--skip-repeated-frame-check` で省略可。単体でも `repeated_frame_check.py VIDEO.mp4` で調べられる。
+   - 不合格になった動画は、ラリー分割・Colab の前に元のフレームレートへ戻す。各 6 フレームの区間で前フレームとの差が最小のフレームを落として 25fps で書き出し（音声はそのまま）、`manifest.json` の fps を更新する。すでに Colab まで進めてしまった場合は、TrackNet CSV と選手 JSON のフレーム番号を新しいタイムラインに付け直せば、Colab をやり直さずに済む。
 2. **固定放送カメラフィルタリング**
    - シーン境界検出（PySceneDetect / TransNetV2）で放送映像をショット単位に分割する。
    - 後方高所からの標準固定放送アングルのみを残すため、各ショットで以下を自動判定する。
@@ -145,6 +147,7 @@ pipelines/cv/
 ├── requirements.txt                 # 依存ライブラリ & 環境分離・Colab GPU ガイド
 └── scripts/
     ├── ingest_and_filter.py         # Stage 1: match_catalog.csv -> yt-dlp / ffprobe -> manifest.json
+    ├── repeated_frame_check.py      # Stage 1: 重複フレーム（25p -> 30p 水増し）検出
     └── qa_anomaly_flagger.py        # Stage 6: per-rally JSON -> 上位 5% QA レビューキュー出力
 ```
 

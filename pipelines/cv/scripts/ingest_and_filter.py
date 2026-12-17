@@ -6,6 +6,11 @@ Reads a match_catalog.csv file, resolves or downloads candidate match videos via
 resolution/FPS/duration using ``ffprobe``, evaluates broadcast suitability filters,
 and writes a structured JSON manifest for downstream CV stages.
 
+Each probed video is also checked for repeated-frame padding (e.g. a 25 fps broadcast
+uploaded as 30 fps with one frame in every 6 repeated; see ``repeated_frame_check.py``).
+Such a video fails the filter with a ``repeated_frames`` reason: Stage 4 assumes evenly
+spaced frames, so de-duplicate it to its real frame rate before rally segmentation.
+
 Expected ``match_catalog.csv`` columns (extra columns are preserved in metadata):
     match_id,title,url,query,tournament,date
 
@@ -63,6 +68,7 @@ class ManifestEntry:
     resolved_url: str | None = None
     resolved_title: str | None = None
     probe: ProbeResult = field(default_factory=ProbeResult)
+    repeated_frames: dict[str, Any] | None = None
     passes_filter: bool = False
     filter_reasons: list[str] = field(default_factory=list)
     error: str | None = None
@@ -247,6 +253,19 @@ def probe_video_ffprobe(video_path: Path, ffprobe_bin: str) -> ProbeResult:
     )
 
 
+def _repeated_frame_check():
+    """Imported on first use: it needs numpy, which a dry run does not."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    try:
+        import repeated_frame_check
+    except ImportError as exc:
+        raise RuntimeError(
+            f"the repeated-frame check needs numpy ({exc}); run with an environment that has it, "
+            "or pass --skip-repeated-frame-check"
+        ) from exc
+    return repeated_frame_check
+
+
 def evaluate_quality_filter(
     probe: ProbeResult,
     min_height: int,
@@ -381,6 +400,24 @@ def process_catalog(args: argparse.Namespace) -> dict[str, Any]:
                 min_duration_sec=args.min_duration_sec,
                 max_duration_sec=args.max_duration_sec,
             )
+            if not args.skip_repeated_frame_check and not entry.probe.probe_error:
+                rf = _repeated_frame_check().check_video(
+                    Path(entry.video_path), entry.probe.fps, entry.probe.duration_sec, ffmpeg_bin=args.ffmpeg_bin
+                )
+                rf.pop("windows", None)
+                entry.repeated_frames = rf
+                if rf.get("error"):
+                    LOGGER.warning("%s: repeated-frame check not run: %s", match_id, rf["error"])
+                if rf.get("detected"):
+                    passed = False
+                    reasons.append(
+                        f"repeated_frames(1_in_{rf['period']}_repeated;source_fps~{rf['source_fps_estimate']})"
+                    )
+                    LOGGER.warning(
+                        "%s: 1 frame in every %s is a repeat (source ~%s fps in a %s fps file). "
+                        "De-duplicate to the source frame rate before rally segmentation / Colab.",
+                        match_id, rf["period"], rf["source_fps_estimate"], entry.probe.fps,
+                    )
             entry.passes_filter = passed
             entry.filter_reasons = reasons
 
@@ -393,6 +430,7 @@ def process_catalog(args: argparse.Namespace) -> dict[str, Any]:
         "dry_run": sum(1 for e in entries if e.status == "dry_run"),
         "failed": sum(1 for e in entries if e.status == "failed"),
         "passed_filter": sum(1 for e in entries if e.passes_filter),
+        "repeated_frames": sum(1 for e in entries if (e.repeated_frames or {}).get("detected")),
     }
 
     return {
@@ -406,6 +444,7 @@ def process_catalog(args: argparse.Namespace) -> dict[str, Any]:
             "min_fps": args.min_fps,
             "min_duration_sec": args.min_duration_sec,
             "max_duration_sec": args.max_duration_sec,
+            "repeated_frame_check": not args.skip_repeated_frame_check,
         },
         "summary": summary,
         "entries": [asdict(e) for e in entries],
@@ -490,6 +529,16 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--ffprobe-bin",
         default="ffprobe",
         help="Path or command name for ffprobe binary.",
+    )
+    parser.add_argument(
+        "--ffmpeg-bin",
+        default="ffmpeg",
+        help="Path or command name for ffmpeg binary (used by the repeated-frame check).",
+    )
+    parser.add_argument(
+        "--skip-repeated-frame-check",
+        action="store_true",
+        help="Do not check probed videos for repeated-frame padding (about 5 s per video).",
     )
     parser.add_argument(
         "--verbose",
