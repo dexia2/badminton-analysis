@@ -146,6 +146,84 @@
         "service": {
           "value": "mostly backhand short serve to front zones 1 and 5",
           "source": "李传升等 2024 pp.367, 369"
+        },
+        "ws_final_eight_2017_baseline": {
+          "value": {
+            "shots_per_rally": "10.4±1.2",
+            "rally_duration_s": "10.0±1.5",
+            "shots_per_s": 1.04
+          },
+          "source": "Iizuka et al. 2020, Sports 8(2):19. DOI: 10.3390/sports8020019",
+          "note": "Pre-An era group baseline. The existing prior (11.0 shots / 12.0 s) sits above the group mean; that gap is the quantified multi-shot trait, together with the Yuan et al. 2024 multi-shot share already anchored above."
+        },
+        "ws_rally_length_distribution_2019": {
+          "value": {
+            "typical_match": {
+              "rally_duration_s": "8.67±1.30",
+              "shots_per_rally": 8.59
+            },
+            "long_match": {
+              "rally_duration_s": "10.54±1.86",
+              "shots_per_rally": 10.13
+            },
+            "shot_count_distribution_typical_pct": {
+              "1-2": 11.3,
+              "3-4": 19.5,
+              "5-6": 16.8,
+              "7-8": 13.4,
+              "9-10": 10.2
+            },
+            "sample": "60 WS matches"
+          },
+          "source": "Gomez et al. 2019, Int J Environ Res Public Health. DOI: 10.3390/ijerph16214057",
+          "note": "Distribution shape anchor: about 30% of WS rallies end within 3 shots in typical matches. An Se-young's prior is naturally read as this distribution shifted right."
+        },
+        "ws_shot_importance_2019_2023": {
+          "value": {
+            "value": "Net Front, Slice/Drop and Push are the most important shot types for winning in both sexes (SHAP); higher Net Front frequency associates with higher win rate. No frequency percentages in the abstract."
+          },
+          "source": "Sheng et al. 2025, Sci Rep. DOI: 10.1038/s41598-025-87610-7",
+          "note": "Direction/importance check for net_shot, slice_drop and push priors only; not an An Se-young individual value."
+        },
+        "rally_ending_structure_2018_2019": {
+          "value": {
+            "value": "Defensive actions have the largest influence on both winners and errors in MS and WS; rally shot count is significant for WS rally endings but not MS. Sample: 100 matches, MS 4080 rallies, WS 4339 rallies."
+          },
+          "source": "Sheng et al. 2021, Front Psychol. DOI: 10.3389/fpsyg.2021.802179",
+          "note": "Combines with the existing Yuan et al. 2024 penultimate-shot anchors for last-shot model design."
+        },
+        "shuttleset_stroke_dataset": {
+          "value": {
+            "matches": 44,
+            "sets": 104,
+            "rallies": 3685,
+            "strokes": 36492,
+            "players": "27 top MS/WS players",
+            "shot_classes": 18
+          },
+          "source": "Wang et al. 2023, KDD. DOI: 10.1145/3580305.3599906 / arXiv:2306.04948",
+          "note": "Raw material for re-estimating shot_type_distribution_prior from data. Whether An Se-young is among the 27 players is not stated in the abstract (unconfirmed)."
+        },
+        "ws_vs_left_handers_shot_and_endings": {
+          "value": {
+            "drive_share_pct_vs_left": 3.56,
+            "drive_share_pct_vs_right": 2.53,
+            "rally_ending_pct": {
+              "winner": 36.4,
+              "forced_error": 25.3,
+              "unforced_error": 38.3
+            }
+          },
+          "source": "Zhang & Leng 2024, J Hum Kinet. DOI: 10.5114/jhk/172783",
+          "note": "Right-handed WS vs left-handed opponents (e.g. Marin-type matchups). CAUTION: unforced-error share definition differs from phase_ratios.unforced_error_rate_prior; confirm before recalibrating."
+        },
+        "long_rally_tail_ws_2015": {
+          "value": {
+            "long_rally_share": 0.165,
+            "long_rally_range": "11-56 s / 11-52 shots"
+          },
+          "source": "Gomez et al. 2020, PLoS ONE. DOI: 10.1371/journal.pone.0229604",
+          "note": "Tail anchor for target_rally_length.p90_strokes (WS)."
         }
       }
     },
@@ -248,6 +326,43 @@
         "season_record_2026": {
           "value": "73-2, 11 titles",
           "source": "Wikipedia (rev. 2026-12-13)"
+        },
+        "common_physiology_review_baseline": {
+          "value": {
+            "rally_s": 7,
+            "rest_s": 15,
+            "effective_playing_time_pct": 31,
+            "heart_rate": ">90% HRmax on average",
+            "energy_supply": "aerobic 60-70%, anaerobic approx. 30%"
+          },
+          "source": "Phomsoupha & Laffaye 2015, Sports Med. DOI: 10.1007/s40279-014-0287-2",
+          "note": "Order-of-magnitude check across eras; the 7 s rally figure includes older studies and is shorter than the newer values anchored for an_seyoung_2024."
+        },
+        "metabolic_profile_practice_matches": {
+          "value": {
+            "oxidative_pct": "56.9±8.6",
+            "phosphagen_pct": "42.7±8.7",
+            "glycolytic_pct": "0.4±0.6"
+          },
+          "source": "Edel et al. 2024, Eur J Sport Sci. DOI: 10.1002/ejsc.12196",
+          "note": "Physiological basis for fatigue_resistance_index: glycolytic contribution is near zero, so recovery is rest-time dependent."
+        },
+        "historical_contrast_1999": {
+          "value": {
+            "work_interval_s": 6.4,
+            "rest_s": 12.9,
+            "heart_rate_bpm": "mean 173.5, max 190.5"
+          },
+          "source": "Cabello Manrique & Gonzalez-Badillo 2003, Br J Sports Med. DOI: 10.1136/bjsm.37.1.62",
+          "note": "Pre-21-point era. Historical contrast only; not used as an era prior."
+        },
+        "event_difference_review": {
+          "value": {
+            "studies": 34,
+            "note": "individual activity-profile effect sizes up to 4.52 favouring MS"
+          },
+          "source": "Winata et al. 2025, Front Sports Act Living. DOI: 10.3389/fspor.2025.1466778",
+          "note": "Justification for keeping MS/WS priors separate; no direct parameter value."
         }
       }
     }
