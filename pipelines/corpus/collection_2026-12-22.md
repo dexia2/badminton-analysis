@@ -66,7 +66,14 @@
 
 全件をKBスキーマへ変換して各選手の `knowledge_base.jsonl` に追加済み。
 
-## 解説動画・フルマッチ実況候補（37件、未取得）
+## 解説動画・フルマッチ実況候補（37件）
+
+### 次回取得の優先順位（2026-12-22 レビュー反映）
+
+- **スキップ（取り込み済み）**: VC05・VC11 は本PRで `badminton_cowork` 経由で `players/an_seyoung/knowledge_base.jsonl` に取り込み済みのため、次回のVM取得対象から外す（下表の想定用途欄に「スキップ」と明記）。
+- **除外**: VC12 等のAI生成風チャンネルは根拠照合コストが高いため取得対象から外す。
+- **優先（YouTube・高優先＋未収録に絞る）**: 韓国語解説 VC01〜VC04、BWF本人企画 VC13、フルマッチ実況 VC18〜VC21・VC27・VC32〜VC33。
+- **Mac側経路（ログイン済みChrome＋Whisper）**: Bilibili の VC15〜VC17・VC23〜VC24・VC31。VMでは取得しない。
 
 | ID | 選手 | 種別 | 言語 | 優先 | タイトル | チャンネル | 字幕 | 想定用途 | URL |
 |---|---|---|---|---|---|---|---|---|---|
@@ -74,14 +81,14 @@
 | VC02 | an_seyoung | 技術解説 | ko | 高 | '76승 레전드' 이용대도 탐내는 안세영 기술 "풋워크!" / JTBC 뉴스룸 | JTBC 뉴스룸 | 不明（ko-orig要確認） | KB拡充（最小フットワーク） | https://www.youtube.com/watch?v=U6Sh-AQPtzw |
 | VC03 | an_seyoung | 戦術分析 | ko | 中 | 27년만의 금메달 안세영에게 유니폼교환을 묻다. 안세영 vs 타이추잉 준결승 경기 리뷰 [리뷰자들] | 원더플레이 | 不明（ko-orig要確認） | KB拡充（対戴資穎・五輪SF） | https://www.youtube.com/watch?v=c392m_VoJ24 |
 | VC04 | an_seyoung | 戦術分析 | ko | 中 | 57연승이 끝난 날, 안세영이 눈물을 삼키며 꺼낸 말 | EBS 다큐/디깅 | 不明（ko-orig要確認） | KB拡充（対王祉怡敗戦・適応） | https://www.youtube.com/watch?v=ibdGkq67TFk |
-| VC05 | an_seyoung | 技術解説 | en | 高 | Learn These 3 FUNDAMENTAL Skills From The 2024 Paris Olympics Gold Medalist An Se Young | Get Good At Badminton | 確認済: en-orig自動字幕取得・保存済 | KB拡充（回収・体幹・ラケット先行） | https://www.youtube.com/watch?v=QIBIvy9hB8I |
+| VC05 | an_seyoung | 技術解説 | en | スキップ | Learn These 3 FUNDAMENTAL Skills From The 2024 Paris Olympics Gold Medalist An Se Young | Get Good At Badminton | 確認済: en-orig自動字幕取得・保存済 | **スキップ（cowork経由でKB取り込み済み）** | https://www.youtube.com/watch?v=QIBIvy9hB8I |
 | VC06 | an_seyoung | 戦術分析 | en | 高 | How To Adapt To Your Opponents Like An Se Young | Get Good At Badminton | 不明（en-orig見込み） | KB拡充（相手別適応）/Stage4タグ付け | https://www.youtube.com/watch?v=27L5oTLbynM |
 | VC07 | an_seyoung | 技術解説 | zh | 高 | LEARN AN SE-YOUNG'S FOOTWORK! AND WHAT ABOUT MOMOTA'S AND LEE CHONGWEI'S?【JONLEE李宇轩教练】 | JonLee李宇轩教练 | 不明（zh-orig/en要確認） | KB拡充（フットワーク比較） | https://www.youtube.com/watch?v=xS9DURJD_YI |
 | VC08 | an_seyoung | 技術解説 | en | 中 | An Se Young’s Footwork Mechanics / 4 Things to Copy | M K Dan | 不明（en-orig見込み） | KB拡充（フットワーク機構） | https://www.youtube.com/watch?v=kZ0g1pU--BM |
 | VC09 | an_seyoung | 戦術分析 | en | 中 | An Se Young's Badminton Strategy That Helped Her Win The 2024 Paris Olympics | Get Good At Badminton | 不明（en-orig見込み） | KB拡充（2024五輪戦術） | https://www.youtube.com/watch?v=tnrnglfrsjc |
 | VC10 | an_seyoung | 戦術分析 | en | 中 | What Makes An Se Young So Dominant In Women Singles? | All About Badminton | 不明（en-orig見込み） | KB拡充（支配要因） | https://www.youtube.com/watch?v=o2djPRe-ANM |
-| VC11 | an_seyoung | 戦術分析 | en | 高 | How Wang Zhi Yi Finally Figured Out An Se Young | Get Good At Badminton | 不明（en-orig見込み） | KB拡充（対王祉怡マッチアップ） | https://www.youtube.com/watch?v=Gr7Ln1Cshbg |
-| VC12 | an_seyoung | 戦術分析 | en | 低 | Can ANYONE Stop An Se-young in 2026? / PV Sindhu, Wang Zhiyi | Isha Badminton | 不明（en-orig見込み） | KB拡充（挑戦者別攻略） | https://www.youtube.com/watch?v=igs-dGBoQiA |
+| VC11 | an_seyoung | 戦術分析 | en | スキップ | How Wang Zhi Yi Finally Figured Out An Se Young | Get Good At Badminton | 不明（en-orig見込み） | **スキップ（cowork経由でKB取り込み済み）** | https://www.youtube.com/watch?v=Gr7Ln1Cshbg |
+| VC12 | an_seyoung | 戦術分析 | en | 除外 | Can ANYONE Stop An Se-young in 2026? / PV Sindhu, Wang Zhiyi | Isha Badminton | 不明（en-orig見込み） | **除外（AI生成風チャンネル）** | https://www.youtube.com/watch?v=igs-dGBoQiA |
 | VC13 | an_seyoung | 本人レッスン | en | 高 | An Se Young: Greatness Redefined / Badminton Unlimited | BWF TV | 不明（en-orig見込み） | KB拡充（本人証言） | https://www.youtube.com/watch?v=I0-NvA538Pc |
 | VC14 | an_seyoung | 戦術分析 | en | 中 | Why An Se Young is the Queen of #Badminton | BWF TV | 不明（en-orig見込み） | KB拡充（公式総括） | https://www.youtube.com/watch?v=qTKjfMwNzEs |
 | VC15 | an_seyoung | 技術解説 | zh | 高 | 羽毛球启动步的秘密！如何实现移动中连贯启动步！G哥帮你总结安洗莹的启动步 | 大G羽毛球系 | 不明（whisper zh経路） | KB拡充（起動歩/スプリットステップ） | https://www.bilibili.com/video/BV1CmcRepECr |
@@ -108,4 +115,4 @@
 | VC36 | wang_shixian | 技術解説 | en | 低 | Perfect Net Shots by Ratchanok Intanon and Wang Shixian | Badminton Bay紹介 | 不明 | KB拡充（網前タンブリング） | https://www.youtube.com/watch?v=C4lqN-JgQWY |
 | VC37 | wang_shixian | 本人レッスン | zh | 高 | [荣誉殿堂]王适娴的教学思路竟是把谌龙当对立面 | CCTV | 不明（CCTV字幕要確認） | KB拡充（本人教学観） | https://sports.cctv.com/2021/12/30/VIDEtyfIxpA0dCSsNafqOph0211230.shtml |
 
-字幕取得済みは VC01（ko-orig）と VC05（en-orig）の2本のみで、字幕ファイル自体は未コミット。
+字幕取得済みは VC01（ko-orig）と VC05（en-orig）の2本のみで、字幕ファイル自体は未コミット。VC05・VC11 の知見は `badminton_cowork` 経由で本PRのKBに取り込み済みのため、次回取得ではスキップする。
