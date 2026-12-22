@@ -95,6 +95,34 @@
       "prior_uncertainty": {
         "confidence_weight": 0.25,
         "dirichlet_concentration": 25.0
+      },
+      "literature_anchors": {
+        "ws_top_level_2007_baseline": {
+          "value": {
+            "rally_duration_s": "8.0±1.4",
+            "shots_per_rally": "7.8±1.4",
+            "round": "final eight"
+          },
+          "source": "Iizuka et al. 2020, Sports 8(2):19. DOI: 10.3390/sports8020019",
+          "note": "Women's singles group value before Wang Shixian's peak; not an individual value."
+        },
+        "beijing_2008_ws_baseline": {
+          "value": {
+            "match_duration_s": "1696.1±170.4",
+            "real_time_played_s": "493.6±70.2",
+            "pct_time_played": "29.0±2.0 (MS 26.0±2.1)"
+          },
+          "source": "Abian-Vicen et al. 2013. DOI: 10.1080/24748668.2013.11868650",
+          "note": "Era lower-bound anchor. WS work density was higher than MS in this sample."
+        },
+        "london_2012_ws_average_rally": {
+          "value": {
+            "shots_per_rally": "7.07±1.30",
+            "rally_duration_s": "8.71±2.94"
+          },
+          "source": "Torres-Luque et al. 2020, J Hum Kinet. DOI: 10.2478/hukin-2020-0046",
+          "note": "Tournament pool, not an individual value."
+        }
       }
     },
     "wang_shixian_2014": {
@@ -176,6 +204,69 @@
       "prior_uncertainty": {
         "confidence_weight": 0.30,
         "dirichlet_concentration": 30.0
+      },
+      "literature_anchors": {
+        "ws_final_eight_2017": {
+          "value": {
+            "rally_duration_s": "10.0±1.5",
+            "shots_per_rally": "10.4±1.2",
+            "shots_per_s": "1.04±0.06",
+            "rest_s": "25.2±3.1",
+            "effective_playing_time_pct": "28.6±4.2",
+            "match_duration_min": "53.3±6.6 (final eight) vs 42.1±3.6 (early rounds)"
+          },
+          "source": "Iizuka et al. 2020, Sports 8(2):19. DOI: 10.3390/sports8020019",
+          "note": "Group value just after Wang Shixian's peak. Existing priors are longer than this group mean; read that difference as an individual rally-lengthening trait, not as a group average."
+        },
+        "ws_shot_share_and_rally_endings_vs_left_handers": {
+          "value": {
+            "shot_share_pct": {
+              "lift": "24.78±5.03",
+              "clear": "14.30±5.20",
+              "block": "13.27±4.37",
+              "smash": "13.16±4.89",
+              "spinning_net_or_net_drop": "12.13±4.39",
+              "drop": "10.75±4.22",
+              "drive": "3.56±2.17",
+              "cross_court_net": "2.86±2.24",
+              "push": "1.70±1.17",
+              "kill_or_brush": "0.87±0.76"
+            },
+            "rally_ending_pct": {
+              "winner": "36.42±15.78",
+              "forced_error": "25.29±12.15",
+              "unforced_error": "38.30±11.65"
+            },
+            "sample": "WS 40 matches, right-handed players vs left-handed opponents"
+          },
+          "source": "Zhang & Leng 2024, J Hum Kinet. DOI: 10.5114/jhk/172783",
+          "note": "CAUTION definition difference: shot classification (whether serves are included, what 'lift' covers) differs from shot_type_distribution_prior, so do not substitute directly. The unforced-error share of rally endings (38.3%) is on a different definition from phase_ratios.unforced_error_rate_prior; confirm the definition before recalibrating."
+        },
+        "rio_2016_ws_medalist_serve": {
+          "value": {
+            "server_point_rate": 0.496,
+            "sample": "14 matches, 1052 rallies"
+          },
+          "source": "Gomez-Ruano et al. 2020, Front Psychol. DOI: 10.3389/fpsyg.2020.00136",
+          "note": "Serve advantage is near neutral in this sample. Forehand long serve formed a large cluster for medalists, but no share was computed here; check the original table before changing service_mix_prior."
+        },
+        "rio_2016_ws_average_rally": {
+          "value": {
+            "shots_per_rally": "7.58±1.28",
+            "rally_duration_s": "10.50±1.74",
+            "third_set": "10.50±1.73 shots / 13.00±2.30 s (small sample)"
+          },
+          "source": "Torres-Luque et al. 2020, J Hum Kinet. DOI: 10.2478/hukin-2020-0046",
+          "note": "Rallies lengthen by the third set in this sample; candidate time-dependence for clutch parameters."
+        },
+        "long_rally_tail_ws_2015": {
+          "value": {
+            "long_rally_share": 0.165,
+            "long_rally_range": "11-56 s / 11-52 shots"
+          },
+          "source": "Gomez et al. 2020, PLoS ONE. DOI: 10.1371/journal.pone.0229604",
+          "note": "Tail anchor for target_rally_length.p90_strokes (WS)."
+        }
       }
     }
   }

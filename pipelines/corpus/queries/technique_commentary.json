@@ -1,5 +1,5 @@
 {
-  "description": "Step 2 追加クエリ: 林丹・王適嫻の技術解説／戦術分析動画（字幕付き解説が多いもの）",
+  "description": "Step 2 追加クエリ: 林丹・王適嫻・安洗瑩の技術解説／戦術分析動画（字幕付き解説が多いもの）",
   "queries": [
     {"id": "TQ_LD_tech_zh", "query": "林丹 技术分析 讲解"},
     {"id": "TQ_LD_footwork_zh", "query": "林丹 步法 解析"},
@@ -13,6 +13,14 @@
     {"id": "TQ_WSX_tech_zh", "query": "王适娴 技术分析"},
     {"id": "TQ_WSX_net_zh", "query": "王适娴 网前 技术"},
     {"id": "TQ_WSX_tech_en", "query": "Wang Shixian badminton technique analysis", "platform": "youtube"},
-    {"id": "TQ_WSX_ja", "query": "王適嫻 バドミントン 解説", "platform": "youtube"}
+    {"id": "TQ_WSX_ja", "query": "王適嫻 バドミントン 解説", "platform": "youtube"},
+    {"id": "TQ_ASY_footwork_ko", "query": "안세영 풋워크", "platform": "youtube"},
+    {"id": "TQ_ASY_defense_ko", "query": "안세영 수비 분석", "platform": "youtube"},
+    {"id": "TQ_ASY_tactics_ko", "query": "안세영 전술 변화", "platform": "youtube"},
+    {"id": "TQ_ASY_net_ko", "query": "안세영 네트플레이", "platform": "youtube"},
+    {"id": "TQ_ASY_tech_en", "query": "An Se Young technique analysis", "platform": "youtube"},
+    {"id": "TQ_ASY_footwork_zh", "query": "安洗莹 启动步 步法 解析"},
+    {"id": "TQ_ASY_tactics_zh", "query": "安洗莹 战术分析 女单"},
+    {"id": "TQ_ASY_ja", "query": "安洗瑩 解説 バドミントン", "platform": "youtube"}
   ]
 }
