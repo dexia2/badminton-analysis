@@ -213,6 +213,33 @@
           },
           "source": "Abian et al. 2014, Int J Perform Anal Sport 14(1):42-53. DOI: 10.1080/24748668.2014.11868701",
           "note": "Men's singles pool at London 2012; games and rallies longer than Beijing 2008."
+        },
+        "lin_dan_rear_tap_kill_ratio_2013": {
+          "value": {
+            "tap_kill_share_of_rear_court_shots_pct": 18.9,
+            "full_smash_share_pct": 13.8,
+            "drop_share_pct": 17.4,
+            "clear_share_pct": 14.8,
+            "backhand_drop_share_pct": 6.8,
+            "pool_tap_kill_share_pct": 6.89,
+            "pool_full_smash_share_pct": 28.56,
+            "sample": "2013 elite MS, 36 matches, 6 players, 4717 pooled rear-court shots"
+          },
+          "source": "Williams 2026, Cambridge Sport Science. DOI: 10.62852/css/2026/196",
+          "note": "Lin Dan individual value (2013 season), not a pool value. Rear court = doubles back-service line to baseline. Tap-kill/half-smash share is the highest of the 6 players (Lee Chong Wei 11.5%, Chen Long 7.2%) while full-smash share is the lowest. Usage share, not scoring contribution."
+        },
+        "lin_dan_midcourt_block_ratio_2013": {
+          "value": {
+            "block_share_of_midcourt_shots_pct": 67.1,
+            "drive_share_pct": 20.8,
+            "intercept_share_pct": 7.4,
+            "smash_share_pct": 1.7,
+            "lift_share_pct": 3.0,
+            "pool_block_share_pct": 59.32,
+            "sample": "2013 elite MS, 36 matches, 6 players, 3137 pooled mid-court shots"
+          },
+          "source": "Williams 2026, Cambridge Sport Science. DOI: 10.62852/css/2026/196",
+          "note": "Lin Dan individual value (2013 season), not a pool value. Definition differs inside the paper: section 2.1 defines mid-court as short-service line to doubles back-service line, while the section 3 opening describes it as extending to the singles back boundary. Treat the zone definition as uncertain when calibrating."
         }
       }
     },

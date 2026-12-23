@@ -54,6 +54,36 @@
       },
       "source": "Winata et al. 2025, Front Sports Act Living. DOI: 10.3389/fspor.2025.1466778",
       "note": "Common baseline shared across all three players (lin_dan / wang_shixian / an_seyoung), not an An Se-young 2026 individual value. Justification for keeping MS/WS priors separate; no direct parameter value."
+    },
+    "elite_ms_jump_smash_kinematics": {
+      "value": {
+        "shuttle_speed_mean_of_fastest_mps": 97,
+        "shuttle_speed_peak_mps": 105,
+        "racket_head_speed_mps": "66±4",
+        "peak_shoulder_internal_rotation_velocity_deg_s": 5040,
+        "sample": "19 elite Malaysian male players, fastest in-target jump smash per player, lab motion capture"
+      },
+      "source": "Ramasamy et al. 2024, Sports Biomechanics 23(5):582-597. PubMed 33663330",
+      "note": "Common baseline shared across all three players (lin_dan / wang_shixian / an_seyoung), not an An Se-young individual value. Pooled lab value for fastest trials, not a match-play average and not transferable as any single player's smash speed. Joint-angle values from the draft (elbow/shoulder/X-factor) were not verified and are omitted."
+    },
+    "lunge_peak_knee_flexion_fatigue_shift": {
+      "value": {
+        "peak_knee_flexion_pre_fatigue_deg": 71.25,
+        "peak_knee_flexion_post_fatigue_deg": 66.33,
+        "delta_deg": -4.92,
+        "peak_hip_flexion_pre_fatigue_deg": 83.22,
+        "peak_hip_flexion_post_fatigue_deg": 71.16,
+        "sample": "24 trained male singles players, lab fatigue protocol, racket-side forward lunge"
+      },
+      "source": "Xie et al. 2026, Front Bioeng Biotechnol 14:1967879. DOI: 10.3389/fbioe.2026.1967879",
+      "note": "Common baseline shared across all three players (lin_dan / wang_shixian / an_seyoung), not an An Se-young individual value. Pooled lab value. Caution: under the more conservative Benjamini-Yekutieli correction the knee-flexion fatigue effect is no longer significant, so use as a directional boundary condition only, not as a fixed fatigue decrement."
+    },
+    "shuttlecock_aerodynamic_drag_model": {
+      "value": {
+        "drag_coefficient_CD_range": [0.6, 0.7]
+      },
+      "source": "Cohen et al. 2015, New J Phys 17:063001",
+      "note": "Common physical constant shared across all three players (lin_dan / wang_shixian / an_seyoung), not an An Se-young individual value. Only the drag-coefficient range was verified in the original; terminal velocity / flip time / stabilisation time from the draft were not verified (the paper gives stabilisation as about 100 ms) and are omitted. Coexists with the Collet 2026 halving-distance anchor in lin_dan_2016."
     }
   },
   "eras": {
